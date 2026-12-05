@@ -50,11 +50,21 @@ const INICIO = Date.now();
 // ---------------------------------------------------------------------------
 function obterNumeroPareamento() {
   const args = process.argv.slice(2);
-  const idx = args.findIndex((a) => a === '--codigo' || a === '--pairing' || a === '--code');
-  let numero = idx >= 0 ? args[idx + 1] : process.env.NUMERO_BOT || process.env.PAIRING_NUMBER || '';
-  if (!numero) return '';
-  numero = String(numero).replace(/\D/g, '');
-  return numero;
+  for (let i = 0; i < args.length; i++) {
+    const a = String(args[i]);
+    for (const prefixo of ['--codigo', '--pairing', '--code']) {
+      if (a === prefixo) return String(args[i + 1] || '').replace(/\D/g, '');
+      if (a.startsWith(prefixo + '=')) return a.slice(prefixo.length + 1).replace(/\D/g, '');
+      // aceita também sem espaço nem =, ex.: --codigo5511999999999
+      if (a.startsWith(prefixo) && a.length > prefixo.length) {
+        const resto = a.slice(prefixo.length).replace(/\D/g, '');
+        if (resto) return resto;
+      }
+    }
+    // aceita número solto, ex.: node index.js 5511999999999
+    if (/^\d{10,}$/.test(a)) return a;
+  }
+  return String(process.env.NUMERO_BOT || process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
 }
 const NUMERO_PAREAMENTO = obterNumeroPareamento();
 const USAR_CODIGO = NUMERO_PAREAMENTO.length >= 10;
