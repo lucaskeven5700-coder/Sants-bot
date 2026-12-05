@@ -39,10 +39,25 @@ const qrcode = require('qrcode-terminal');
 const pino = require('pino');
 const readline = require('readline');
 const fs = require('fs');
+const path = require('path');
 
 const PREFIXO = '!';
 const PASTA_AUTH = 'auth';
 const INICIO = Date.now();
+const CAMINHO_FOTO_MENU = path.join(__dirname, 'menu.jpg');
+// Foto do menu embutida (menu-image.js, base64) — o GitHub do bot
+// não aceita enviar JPG binário pelo conector, por isso a foto vai
+// embutida em texto. Se existir um menu.jpg na pasta, ele tem prioridade.
+function obterFotoMenu() {
+  try {
+    if (fs.existsSync(CAMINHO_FOTO_MENU)) return fs.readFileSync(CAMINHO_FOTO_MENU);
+  } catch {}
+  try {
+    const base64 = require('./menu-image.js');
+    if (typeof base64 === 'string' && base64.length > 1000) return Buffer.from(base64, 'base64');
+  } catch {}
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Código de pareamento (sem QR Code) — opcional.
@@ -544,9 +559,18 @@ async function iniciar() {
       sock.sendMessage(chatId, { text: textoResposta, ...opcoes }, { quoted: msg });
 
     try {
-      // !menu e !ajuda
+      // !menu e !ajuda — com a foto do poster Sants
       if (comando === 'menu' || comando === 'ajuda') {
-        await responder(textoMenu());
+        const fotoMenu = obterFotoMenu();
+        if (fotoMenu) {
+          await sock.sendMessage(
+            chatId,
+            { image: fotoMenu, caption: textoMenu() },
+            { quoted: msg }
+          );
+        } else {
+          await responder(textoMenu());
+        }
         return;
       }
 
