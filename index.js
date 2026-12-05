@@ -40,6 +40,9 @@ const pino = require('pino');
 const readline = require('readline');
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 
 const PREFIXO = '!';
 const PASTA_AUTH = 'auth';
@@ -67,12 +70,21 @@ function obterFotoMenu() {
 // Sem --codigo, o bot mostra o painel e pergunta: 1 = QR, 2 = código.
 // ---------------------------------------------------------------------------
 function obterNumeroPareamento() {
+  const numeroEnv = () =>
+    String(process.env.NUMERO_BOT || process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i++) {
     const a = String(args[i]);
     for (const prefixo of ['--codigo', '--pairing', '--code']) {
-      if (a === prefixo) return String(args[i + 1] || '').replace(/\D/g, '');
-      if (a.startsWith(prefixo + '=')) return a.slice(prefixo.length + 1).replace(/\D/g, '');
+      if (a === prefixo) {
+        // --codigo sem número na linha de comando: cai para NUMERO_BOT.
+        const proximo = String(args[i + 1] || '').replace(/\D/g, '');
+        return proximo || numeroEnv();
+      }
+      if (a.startsWith(prefixo + '=')) {
+        const valor = a.slice(prefixo.length + 1).replace(/\D/g, '');
+        return valor || numeroEnv();
+      }
       // aceita também sem espaço nem =, ex.: --codigo5511999999999
       if (a.startsWith(prefixo) && a.length > prefixo.length) {
         const resto = a.slice(prefixo.length).replace(/\D/g, '');
@@ -82,7 +94,7 @@ function obterNumeroPareamento() {
     // aceita número solto, ex.: node index.js 5511999999999
     if (/^\d{10,}$/.test(a)) return a;
   }
-  return String(process.env.NUMERO_BOT || process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
+  return numeroEnv();
 }
 let NUMERO_PAREAMENTO = obterNumeroPareamento();
 let USAR_CODIGO = NUMERO_PAREAMENTO.length >= 10;
@@ -113,7 +125,9 @@ function mostrarPainel() {
     rgb('T', 255, 0, 127);
   console.log(borda);
   console.log(`${lateral}                            ${lateral}`);
-  console.log(`${lateral}    ${titulo}    ${lateral}`);
+  // Título visível: "S A N T S   B O T" = 17 colunas.
+  // 6 + 17 + 5 = 28 internos, igual às demais linhas da caixa.
+  console.log(`${lateral}      ${titulo}     ${lateral}`);
   console.log(`${lateral}                            ${lateral}`);
   console.log(`${lateral}      Bot de WhatsApp       ${lateral}`);
   console.log(`${lateral}                            ${lateral}`);
@@ -128,6 +142,7 @@ function mostrarPainel() {
 // nenhuma linha se perde: cada 'line' vai para a fila ou para
 // quem já está esperando por ela.
 let INTERFACE_LEITURA = null;
+let STDIN_FECHADO = false;
 const FILA_LINHAS = [];
 const FILA_ESPERA = [];
 function obterInterfaceLeitura() {
@@ -137,12 +152,19 @@ function obterInterfaceLeitura() {
       if (FILA_ESPERA.length > 0) FILA_ESPERA.shift()(linha);
       else FILA_LINHAS.push(linha);
     });
+    // Se o stdin fechar (ex.: Ctrl+D), não trava no prompt: resolve
+    // as esperas pendentes com '' e as próximas perguntas devolvem ''.
+    INTERFACE_LEITURA.on('close', () => {
+      STDIN_FECHADO = true;
+      while (FILA_ESPERA.length > 0) FILA_ESPERA.shift()('');
+    });
   }
   return INTERFACE_LEITURA;
 }
 function perguntar(texto) {
   obterInterfaceLeitura();
   process.stdout.write(texto);
+  if (STDIN_FECHADO) return Promise.resolve('');
   if (FILA_LINHAS.length > 0) return Promise.resolve(FILA_LINHAS.shift());
   return new Promise((resolve) => FILA_ESPERA.push(resolve));
 }
@@ -171,6 +193,12 @@ async function escolherModoConexao(jaRegistrado) {
   let escolha = '';
   while (escolha !== '1' && escolha !== '2') {
     escolha = (await perguntar('Digite 1 ou 2: ')).trim();
+    // stdin fechou (ex.: Ctrl+D): não trava — cai para o padrão QR.
+    if (STDIN_FECHADO) {
+      console.log('\nEntrada fechada, seguindo com QR Code.\n');
+      escolha = '1';
+      break;
+    }
     if (escolha !== '1' && escolha !== '2') {
       console.log('Opção inválida, digite 1 para QR Code ou 2 para código.\n');
     }
@@ -186,6 +214,12 @@ async function escolherModoConexao(jaRegistrado) {
   // Opção 2: pede o número
   let numero = '';
   while (numero.length < 10) {
+    // stdin fechou no meio: não trava — volta para o QR Code.
+    if (STDIN_FECHADO) {
+      console.log('\nEntrada fechada, seguindo com QR Code.\n');
+      USAR_CODIGO = false;
+      return;
+    }
     numero = (await perguntar('Digite o número do bot (só dígitos, com DDI + DDD, ex.: 5511999999999): ')).replace(/\D/g, '');
     if (numero.length < 10) {
       console.log('Número curto demais. Confira DDI + DDD + número, só dígitos.\n');
@@ -258,9 +292,9 @@ const QUIZ = [
     correta: 0,
   },
   {
-    pergunta: 'Qual personagem é conhecida como a "Zero Two"?',
-    opcoes: ['Asuna', 'Zero Two', 'Mikasa', 'Sakura'],
-    correta: 1,
+    pergunta: 'Em Naruto, qual é o nome do sensei do time 7?',
+    opcoes: ['Kakashi Hatake', 'Jiraiya', 'Might Guy', 'Iruka Umino'],
+    correta: 0,
   },
   {
     pergunta: 'Em Genshin Impact, a Hu Tao é diretora de quê?',
@@ -298,7 +332,8 @@ const QUIZ = [
 // ATENÇÃO: ao reiniciar o bot, tudo isso é apagado. Para persistir de
 // verdade, salve em um arquivo JSON ou em um banco (ex.: SQLite).
 // ---------------------------------------------------------------------------
-/** Map<chatId, { waifu, reivindicadaPor }> */
+/** Map<`${chatId}:${userId}`, { waifu, reivindicadaPor }> — por usuário,
+ *  para o roll de uma pessoa não apagar o roll de outra no mesmo grupo. */
 const rollAtual = new Map();
 /** Map<userId, waifu[]> */
 const colecao = new Map();
@@ -337,12 +372,11 @@ function textoMenu() {
     'Hehe~ Preparada? Vamos ao menu!',
     '',
     '╭─ 🌸 *WAIFU / ANIME* (estilo Nazuna)',
-    '│  !roll — sorteia uma waifu',
-    '│  !waifu — mesmo que !roll',
+    '│  !roll / !waifu — sorteia uma waifu',
     '│  !claim — reivindica a waifu do último roll',
     '│  !perfil — mostra suas waifus',
-    '│  !waifus — lista todas as waifus do bot',
-    '│  !ranking — quem tem mais waifus',
+    '│  !waifus / !lista — lista todas as waifus do bot',
+    '│  !ranking / !top — quem tem mais waifus',
     '╰─ Cooldown do roll: 30s por pessoa',
     '',
     '╭─ 🎲 *JOGOS E DIVERSÃO*',
@@ -352,23 +386,19 @@ function textoMenu() {
     '╰─',
     '',
     '╭─ 🖼️ *FIGURINHA E GRUPO*',
-    '│  !figurinha — responda uma imagem com este comando',
-    '│  !sticker — mesmo que !figurinha',
-    '│  !todos — marca todo mundo do grupo (só admins)',
-    '│  !tagall — mesmo que !todos',
+    '│  !figurinha / !sticker — responda uma imagem com este comando',
+    '│  !todos / !tagall / !marcar — marca todo mundo do grupo (só admins)',
     '│  !regras — mostra as regras do grupo',
     '╰─',
     '',
     '╭─ 🛡️ *MODERAÇÃO* (só admins do grupo)',
-    '│  !kick @pessoa — remove a pessoa do grupo',
-    '│  !promover @pessoa — vira admin do grupo',
+    '│  !kick / !banir / !remover @pessoa — remove a pessoa do grupo',
+    '│  !promover / !promote @pessoa — vira admin do grupo',
     '╰─ O bot também precisa ser admin para isso funcionar.',
     '',
     '╭─ ⚙️ *GERAL*',
-    '│  !menu — mostra este menu',
-    '│  !ajuda — mostra este menu',
+    '│  !menu / !ajuda — mostra este menu',
     '│  !ping — responde pong + tempo online',
-    '│  !download — baixar vídeo (veja o aviso no README)',
     '╰─',
     '',
     '💡 Dica: responda uma foto com !figurinha e depois',
@@ -404,12 +434,52 @@ async function participantesDoGrupo(sock, chatId) {
 
 function ehAdmin(participantes, userId) {
   const p = participantes.find((x) => x.id === userId);
-  return p && (p.admin === 'admin' || p.admin === 'superadmin');
+  return !!(p && (p.admin === 'admin' || p.admin === 'superadmin'));
+}
+
+/**
+ * Converte um buffer de imagem para webp 512x512 (formato de figurinha).
+ * Tenta sharp primeiro; se não estiver instalado, tenta ffmpeg (que já
+ * vem no Termux). Devolve null se nenhum dos dois funcionar — o handler
+ * do !figurinha responde um erro claro nesse caso, sem quebrar o bot.
+ */
+async function converterParaSticker(buffer) {
+  try {
+    const sharp = require('sharp');
+    return await sharp(buffer)
+      .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer();
+  } catch {}
+  try {
+    const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+    const tmpIn = path.join(__dirname, `.sticker-${sufixo}.jpg`);
+    const tmpOut = path.join(__dirname, `.sticker-${sufixo}.webp`);
+    fs.writeFileSync(tmpIn, buffer);
+    try {
+      await execFileAsync('ffmpeg', [
+        '-y', '-i', tmpIn,
+        '-vf', 'scale=512:512:force_original_aspect_ratio=decrease',
+        '-vframes', '1', tmpOut,
+      ]);
+      return fs.readFileSync(tmpOut);
+    } finally {
+      try { fs.unlinkSync(tmpIn); } catch {}
+      try { fs.unlinkSync(tmpOut); } catch {}
+    }
+  } catch {}
+  return null;
 }
 
 /** Extrai o alvo de um comando de moderação: @mencionado ou mensagem citada. */
 function extrairAlvo(msg, partes) {
-  const ctx = msg.message?.extendedTextMessage?.contextInfo;
+  const m = msg.message || {};
+  // Ao responder uma imagem ou vídeo, o contextInfo fica dentro da
+  // imageMessage/videoMessage — não só na extendedTextMessage.
+  const ctx =
+    m.extendedTextMessage?.contextInfo ||
+    m.imageMessage?.contextInfo ||
+    m.videoMessage?.contextInfo;
   const mencionados = ctx?.mentionedJid || [];
   if (mencionados.length > 0) return mencionados[0];
   if (ctx?.participant) return ctx.participant;
@@ -451,6 +521,15 @@ async function escolherVersaoWhatsApp() {
   }
   return undefined; // deixa o Baileys usar o padrão dele
 }
+
+// Reconexão com backoff: sem isso, um 408 entra em loop infinito
+// tentando a cada 3 segundos para sempre. Conta as tentativas, aumenta
+// o intervalo e para após 10, pedindo para rodar o bot de novo.
+let TENTATIVAS_RECONEXAO = 0;
+const MAX_TENTATIVAS_RECONEXAO = 10;
+const INTERVALOS_RECONEXAO_S = [3, 3, 5, 10, 10, 15, 30, 30, 30, 30];
+// O aviso "modo código ativado" aparece só uma vez por execução.
+let AVISOU_MODO_CODIGO = false;
 
 async function iniciar() {
   const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH);
@@ -498,13 +577,18 @@ async function iniciar() {
       qrcode.generate(qr, { small: true });
     }
 
+    // Mostra só uma vez: antes repetia a cada QR gerado (~20s) no modo código.
     if (qr && USAR_CODIGO) {
-      console.log('\n💡 Modo código ativado — ignorando o QR Code. Use o código de 8 dígitos acima.');
+      if (!AVISOU_MODO_CODIGO) {
+        console.log('\n💡 Modo código ativado — ignorando o QR Code. Use o código de 8 dígitos acima.');
+        AVISOU_MODO_CODIGO = true;
+      }
     }
 
     if (connection === 'open') {
+      TENTATIVAS_RECONEXAO = 0; // conectou: zera o contador de reconexão
       console.log('✅ Sants Bot conectado! 👻');
-      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !dado, !ppt, !quiz, !todos, !regras`);
+      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !waifus, !ranking, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover`);
     }
 
     if (connection === 'close') {
@@ -530,11 +614,18 @@ async function iniciar() {
         console.log('   1) Aperte Ctrl+C para parar');
         console.log('   2) git pull   (para pegar a correção da versão)');
         console.log('   3) rm -rf auth   (limpa a sessão que falhou)');
-        console.log('   4) node index.js --codigo SEU_NUMERO');
+        console.log('   4) npm start e escolha 1 para QR ou 2 para código');
         return;
       }
-      console.log('   Tentando reconectar em 3 segundos...');
-      setTimeout(iniciar, 3000);
+      TENTATIVAS_RECONEXAO += 1;
+      if (TENTATIVAS_RECONEXAO > MAX_TENTATIVAS_RECONEXAO) {
+        console.log(`   Desisti de reconectar após ${MAX_TENTATIVAS_RECONEXAO} tentativas.`);
+        console.log('   Rode npm start de novo para tentar conectar.');
+        return;
+      }
+      const esperaS = INTERVALOS_RECONEXAO_S[Math.min(TENTATIVAS_RECONEXAO - 1, INTERVALOS_RECONEXAO_S.length - 1)];
+      console.log(`   Tentando reconectar em ${esperaS} segundos... (tentativa ${TENTATIVAS_RECONEXAO}/${MAX_TENTATIVAS_RECONEXAO})`);
+      setTimeout(iniciar, esperaS * 1000);
     }
   });
 
@@ -563,11 +654,17 @@ async function iniciar() {
       if (comando === 'menu' || comando === 'ajuda') {
         const fotoMenu = obterFotoMenu();
         if (fotoMenu) {
-          await sock.sendMessage(
-            chatId,
-            { image: fotoMenu, caption: textoMenu() },
-            { quoted: msg }
-          );
+          try {
+            await sock.sendMessage(
+              chatId,
+              { image: fotoMenu, caption: textoMenu() },
+              { quoted: msg }
+            );
+          } catch (erroFoto) {
+            // Se a foto falhar, o usuário ainda recebe o menu em texto.
+            console.error('Falha ao enviar a foto do menu, enviando só o texto:', erroFoto.message);
+            await responder(textoMenu());
+          }
         } else {
           await responder(textoMenu());
         }
@@ -597,7 +694,13 @@ async function iniciar() {
           : msg;
         const buffer = await downloadMediaMessage(mensagemImagem, 'buffer', {});
 
-        await sock.sendMessage(chatId, { sticker: buffer }, { quoted: msg });
+        // O Baileys espera figurinha em webp — JPEG direto não vira sticker.
+        const webp = await converterParaSticker(buffer);
+        if (!webp) {
+          await responder('⚠️ Não consegui criar a figurinha. Confira se a imagem é válida ou rode `npm install sharp` no Termux e tente de novo.');
+          return;
+        }
+        await sock.sendMessage(chatId, { sticker: webp }, { quoted: msg });
         return;
       }
 
@@ -617,12 +720,11 @@ async function iniciar() {
       if (comando === 'download' || comando === 'tiktok' || comando === 'yt' || comando === 'baixar') {
         await responder(
           [
-            '⬇️ Download não está ativado neste bot.',
+            '⬇️ Download não está disponível nesta versão do bot.',
             '',
             'Baixar vídeo de TikTok / YouTube precisa de uma ferramenta',
             'externa (ex.: yt-dlp) e pode violar os termos dessas',
-            'plataformas — por isso deixei só como placeholder',
-            'comentado no código, sem baixar nada.',
+            'plataformas — por isso o bot não baixa nada.',
             '',
             'Se quiser ativar um dia, veja o comentário do comando',
             '!download no index.js e o README.md.',
@@ -644,7 +746,7 @@ async function iniciar() {
         ultimoRoll.set(remetente, agora);
 
         const waifu = sortearWaifu();
-        rollAtual.set(chatId, { waifu, reivindicadaPor: null });
+        rollAtual.set(`${chatId}:${remetente}`, { waifu, reivindicadaPor: null });
         await responder(
           [
             '🎲 *Você rolou uma waifu!*',
@@ -661,7 +763,7 @@ async function iniciar() {
 
       // !claim — reivindica a waifu do último roll da conversa.
       if (comando === 'claim') {
-        const atual = rollAtual.get(chatId);
+        const atual = rollAtual.get(`${chatId}:${remetente}`);
         if (!atual) {
           await responder('🎲 Nenhuma waifu rolada aqui ainda. Use !roll primeiro.');
           return;
@@ -688,13 +790,14 @@ async function iniciar() {
         if (minhas.length === 0) {
           await responder(
             `👤 Perfil de @${nome}\n\nVocê ainda não tem waifus. 👻\nUse !roll e depois !claim para começar sua coleção!`,
+            { mentions: [remetente] },
           );
           return;
         }
         const lista = minhas
           .map((w, i) => `${i + 1}. ${emojiRaridade(w.raridade)} ${w.nome} — ${w.anime} (${w.raridade})`)
           .join('\n');
-        await responder(`👤 Perfil de @${nome}\n📦 Coleção (${minhas.length}):\n\n${lista}`);
+        await responder(`👤 Perfil de @${nome}\n📦 Coleção (${minhas.length}):\n\n${lista}`, { mentions: [remetente] });
         return;
       }
 
@@ -725,13 +828,18 @@ async function iniciar() {
         const lista = ranking
           .map((r, i) => `${i + 1}. @${r.userId.split('@')[0]} — ${r.total} waifu(s)`)
           .join('\n');
-        await responder(`🏆 *Ranking de colecionadores:*\n\n${lista}`);
+        await responder(`🏆 *Ranking de colecionadores:*\n\n${lista}`, { mentions: ranking.map((r) => r.userId) });
         return;
       }
 
       // !dado [lados] — rola um dado. Padrão: 6 lados.
       if (comando === 'dado') {
-        const lados = parseInt(args[0], 10);
+        // parseInt aceitaria "6abc" como 6 — exige só dígitos.
+        if (args[0] !== undefined && !/^\d+$/.test(args[0])) {
+          await responder('🎲 Use: !dado [lados] — o número de lados precisa ser só dígitos. Ex.: !dado 20');
+          return;
+        }
+        const lados = args[0] ? parseInt(args[0], 10) : NaN;
         const max = Number.isFinite(lados) && lados >= 2 && lados <= 100 ? lados : 6;
         const resultado = Math.floor(Math.random() * max) + 1;
         await responder(`🎲 Você rolou um dado de ${max} lados: *${resultado}*`);
@@ -767,6 +875,11 @@ async function iniciar() {
       if (comando === 'quiz') {
         const letra = (args[0] || '').toLowerCase();
         if (!letra) {
+          // Não sobrescreve um quiz em andamento no mesmo chat.
+          if (quizAtual.has(chatId)) {
+            await responder('🧠 Já tem uma pergunta em andamento aqui! Responda com !quiz <a|b|c|d> antes de pedir outra.');
+            return;
+          }
           const q = QUIZ[Math.floor(Math.random() * QUIZ.length)];
           quizAtual.set(chatId, q);
           const opcoes = q.opcoes.map((o, i) => `${'abcd'[i]}) ${o}`).join('\n');
@@ -838,9 +951,13 @@ async function iniciar() {
           await responder('😅 Você não pode se dar kick, mortal!');
           return;
         }
+        if (alvo === sock.user?.id) {
+          await responder('😅 Não posso dar kick em mim mesmo, mortal!');
+          return;
+        }
         try {
           await sock.groupParticipantsUpdate(chatId, [alvo], 'remove');
-          await responder(`👢 @${alvo.split('@')[0]} foi removido do grupo.`);
+          await responder(`👢 @${alvo.split('@')[0]} foi removido do grupo.`, { mentions: [alvo] });
         } catch {
           await responder('⚠️ Não consegui remover. O bot também precisa ser admin do grupo.');
         }
@@ -863,9 +980,13 @@ async function iniciar() {
           await responder('🛡️ Use: !promover @pessoa  (ou responda a mensagem dela com !promover)');
           return;
         }
+        if (alvo === sock.user?.id) {
+          await responder('😅 Não posso me promover, eu já sou o bot! 👻');
+          return;
+        }
         try {
           await sock.groupParticipantsUpdate(chatId, [alvo], 'promote');
-          await responder(`👑 @${alvo.split('@')[0]} agora é admin do grupo!`);
+          await responder(`👑 @${alvo.split('@')[0]} agora é admin do grupo!`, { mentions: [alvo] });
         } catch {
           await responder('⚠️ Não consegui promover. O bot também precisa ser admin do grupo.');
         }
@@ -876,7 +997,12 @@ async function iniciar() {
       await responder('❓ Comando desconhecido, mortal! Digite !menu para ver os comandos. 👻');
     } catch (erro) {
       console.error('Erro ao processar comando:', erro);
-      await responder('⚠️ Ocorreu um erro ao processar o comando. Tente de novo.');
+      try {
+        await responder('⚠️ Ocorreu um erro ao processar o comando. Tente de novo.');
+      } catch (erroResposta) {
+        // Se o socket caiu, responder também falha — não gera rejeição solta.
+        console.error('Não consegui responder o erro (socket caiu?):', erroResposta.message);
+      }
     }
   });
 }
