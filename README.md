@@ -77,6 +77,15 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 | `!ping` | Responde `pong` + tempo online do bot |
 | `!download` | Explica que download não está ativado (veja abaixo) |
 
+### ⚡ Sem prefixo (só digitar, sem `!`)
+
+| Comando | O que faz |
+| --- | --- |
+| `D` | Apaga a mensagem respondida (o bot precisa ser admin para apagar mensagem de outra pessoa) |
+| `S` | Faz figurinha — responda uma imagem com `S` |
+| `take <nome> \| <autor>` | Renomeia a figurinha respondida (ex.: `take Meu Pack \| Eu`) |
+| `ban @pessoa` | Expulsa a pessoa do grupo, igual ao `!kick` (só admins) |
+
 ## Download de vídeo (TikTok / YouTube) — placeholder
 
 O comando `!download` existe, mas **não baixa nada** nesta versão.

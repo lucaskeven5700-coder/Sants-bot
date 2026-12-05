@@ -45,6 +45,17 @@ const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 
 const PREFIXO = '!';
+// Comandos sem prefixo: só digitar, sem "!".
+// Só os mais úteis — letra única só vale sozinha, para não disparar
+// no meio de uma conversa normal.
+const COMANDOS_SEM_PREFIXO = {
+  d: 'delete', // D — apaga a mensagem respondida
+  del: 'delete', // del — igual ao D
+  s: 'figurinha', // S — faz figurinha da imagem respondida
+  take: 'take', // take nome | autor — renomeia a figurinha respondida
+  ban: 'kick', // ban @pessoa — expulsa do grupo (igual ao !kick)
+  kick: 'kick', // kick @pessoa — igual ao ban
+};
 const PASTA_AUTH = 'auth';
 const INICIO = Date.now();
 const CAMINHO_FOTO_MENU = path.join(__dirname, 'menu.jpg');
@@ -241,7 +252,7 @@ const REGRAS_DO_GRUPO = [
   '1️⃣ Respeite todo mundo — sem xingamento, preconceito ou briga.',
   '2️⃣ Sem spam, flood ou corrente.',
   '3️⃣ Sem conteúdo +18, gore ou pirataria.',
-  '4️⃣ Figurinha é com !figurinha respondendo a imagem.',
+  '4️⃣ Figurinha é com !figurinha (ou só S) respondendo a imagem.',
   '5️⃣ Roll de waifu tem cooldown de 30 segundos por pessoa.',
   '6️⃣ Quem desrespeitar as regras pode levar kick dos admins.',
   '7️⃣ Divirtam-se! 👻',
@@ -401,6 +412,13 @@ function textoMenu() {
     '│  !ping — responde pong + tempo online',
     '╰─',
     '',
+    '╭─ ⚡ *SEM PREFIXO* (só digitar, sem !)',
+    '│  D — apaga a mensagem respondida',
+    '│  S — faz figurinha (responda uma imagem com S)',
+    '│  take <nome> | <autor> — renomeia a figurinha respondida',
+    '│  ban @pessoa — expulsa do grupo (só admins, igual ao !kick)',
+    '╰─',
+    '',
     '💡 Dica: responda uma foto com !figurinha e depois',
     'use !roll e !claim no grupo. Boa sorte, mortal! 🔥',
   ].join('\n');
@@ -416,6 +434,30 @@ function extrairTexto(msg) {
     m.videoMessage?.caption ||
     ''
   ).trim();
+}
+
+/**
+ * Interpreta o texto como comando: com prefixo (!) ou sem prefixo
+ * (D, S, take, ban...). Devolve { comando, args, partes } ou null
+ * quando não é um comando — nesse caso o bot ignora a mensagem
+ * em silêncio, sem responder "comando desconhecido" no meio da conversa.
+ */
+function interpretarComando(texto) {
+  if (!texto) return null;
+  if (texto.startsWith(PREFIXO)) {
+    const partes = texto.slice(PREFIXO.length).trim().split(/\s+/);
+    const comando = (partes[0] || '').toLowerCase();
+    if (!comando) return null;
+    return { comando, args: partes.slice(1), partes };
+  }
+  const palavras = texto.trim().split(/\s+/);
+  const chave = (palavras[0] || '').toLowerCase();
+  const mapeado = COMANDOS_SEM_PREFIXO[chave];
+  if (!mapeado) return null;
+  // 's', 'd' e 'del' só valem sozinhos — "s hoje" é conversa, não comando.
+  if ((chave === 's' || chave === 'd' || chave === 'del') && palavras.length > 1) return null;
+  const args = palavras.slice(1);
+  return { comando: mapeado, args, partes: [mapeado, ...args] };
 }
 
 function ehGrupo(chatId) {
@@ -588,7 +630,7 @@ async function iniciar() {
     if (connection === 'open') {
       TENTATIVAS_RECONEXAO = 0; // conectou: zera o contador de reconexão
       console.log('✅ Sants Bot conectado! 👻');
-      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !waifus, !ranking, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover`);
+      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !waifus, !ranking, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover   |   Sem prefixo: D, S, take, ban`);
     }
 
     if (connection === 'close') {
@@ -639,11 +681,12 @@ async function iniciar() {
     const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
     const remetente = msg.key.participant || chatId; // quem enviou
     const texto = extrairTexto(msg);
-    if (!texto.startsWith(PREFIXO)) return;
+    // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
+    // Texto normal de conversa devolve null e o bot ignora em silêncio.
+    const interpretado = interpretarComando(texto);
+    if (!interpretado) return;
 
-    const partes = texto.slice(PREFIXO.length).trim().split(/\s+/);
-    const comando = (partes[0] || '').toLowerCase();
-    const args = partes.slice(1);
+    const { comando, args, partes } = interpretado;
 
     // Envia a resposta na mesma conversa, citando a mensagem original.
     const responder = (textoResposta, opcoes = {}) =>
@@ -701,6 +744,60 @@ async function iniciar() {
           return;
         }
         await sock.sendMessage(chatId, { sticker: webp }, { quoted: msg });
+        return;
+      }
+
+      // D / del — sem prefixo: apaga a mensagem respondida.
+      // Para apagar mensagem de outra pessoa, o bot precisa ser admin do grupo.
+      if (comando === 'delete') {
+        const m = msg.message || {};
+        const ctx =
+          m.extendedTextMessage?.contextInfo ||
+          m.imageMessage?.contextInfo ||
+          m.videoMessage?.contextInfo ||
+          m.stickerMessage?.contextInfo;
+        const idCitada = ctx?.stanzaId;
+        const autorCitada = ctx?.participant;
+        if (!idCitada) {
+          await responder('🗑️ Para apagar, responda a mensagem com D.');
+          return;
+        }
+        try {
+          await sock.sendMessage(chatId, {
+            delete: {
+              remoteJid: chatId,
+              fromMe: autorCitada === sock.user?.id,
+              id: idCitada,
+              ...(autorCitada ? { participant: autorCitada } : {}),
+            },
+          });
+        } catch {
+          await responder('⚠️ Não consegui apagar. Para apagar mensagem de outra pessoa, o bot precisa ser admin do grupo.');
+        }
+        return;
+      }
+
+      // take — sem prefixo: renomeia a figurinha respondida.
+      // Uso: responda uma figurinha com: take Nome do pack | Autor
+      // Sem nome, usa "Sants Bot" / "Sants".
+      if (comando === 'take') {
+        const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const stickerCitada = citada?.stickerMessage;
+        const stickerDireta = msg.message?.stickerMessage;
+        if (!stickerCitada && !stickerDireta) {
+          await responder('🏷️ Para renomear, responda uma figurinha com: take Nome do pack | Autor');
+          return;
+        }
+        const mensagemSticker = stickerCitada
+          ? { key: msg.key, message: citada }
+          : msg;
+        const buffer = await downloadMediaMessage(mensagemSticker, 'buffer', {});
+        const [pack, autor] = args.join(' ').split('|').map((s) => s.trim());
+        await sock.sendMessage(
+          chatId,
+          { sticker: buffer, packname: pack || 'Sants Bot', author: autor || 'Sants' },
+          { quoted: msg },
+        );
         return;
       }
 
