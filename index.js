@@ -44,7 +44,51 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 
-const PREFIXO = '!';
+const CAMINHO_CONFIG = path.join(__dirname, 'config.json');
+// Config do bot — salva em config.json (não vai para o GitHub):
+// dono, subdonos e prefixo. O dono muda tudo isso pelo WhatsApp.
+function carregarConfig() {
+  const padrao = { dono: null, subdonos: [], prefixo: '!' };
+  // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
+  // como dono inicial quando ainda não tem config salva.
+  const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
+  if (donoEnv) padrao.dono = `${donoEnv}@s.whatsapp.net`;
+  try {
+    if (fs.existsSync(CAMINHO_CONFIG)) {
+      const salvo = JSON.parse(fs.readFileSync(CAMINHO_CONFIG, 'utf8'));
+      return {
+        dono: salvo.dono || padrao.dono,
+        subdonos: Array.isArray(salvo.subdonos) ? salvo.subdonos : [],
+        prefixo: typeof salvo.prefixo === 'string' && salvo.prefixo ? salvo.prefixo : '!',
+      };
+    }
+  } catch {}
+  return padrao;
+}
+function salvarConfig() {
+  try {
+    fs.writeFileSync(CAMINHO_CONFIG, JSON.stringify(CONFIG, null, 2));
+    return true;
+  } catch {
+    return false;
+  }
+}
+let CONFIG = carregarConfig();
+let PREFIXO = CONFIG.prefixo;
+function ehDono(userId) {
+  return !!CONFIG.dono && userId === CONFIG.dono;
+}
+function ehSubdono(userId) {
+  return CONFIG.subdonos.includes(userId);
+}
+function ehDonoOuSub(userId) {
+  return ehDono(userId) || ehSubdono(userId);
+}
+function jidDeNumero(numero) {
+  const digitos = String(numero || '').replace(/\D/g, '');
+  return digitos ? `${digitos}@s.whatsapp.net` : null;
+}
+
 // Comandos sem prefixo: só digitar, sem "!".
 // Só os mais úteis — letra única só vale sozinha, para não disparar
 // no meio de uma conversa normal.
@@ -424,6 +468,16 @@ function textoMenu() {
     '│  !fechargp / fechar gp — fecha o grupo (só admins falam)',
     '│  !abrirgp / abrir gp — abre o grupo de novo',
     '╰─ O bot também precisa ser admin para isso funcionar.',
+    '',
+    '╭─ 👑 *DONO DO BOT*',
+    '│  !dono — mostra o dono e os subdonos',
+    '│  !setdono @pessoa — muda o dono (só o dono)',
+    '│  !addsubdono / !delsubdono @pessoa — gerencia subdonos (só o dono)',
+    '│  !subdonos — lista os subdonos',
+    '│  !setprefix <símbolo> — muda o prefixo (dono e subdonos)',
+    '│  !bc <mensagem> — transmite para todos os grupos (dono e subdonos)',
+    '│  !reiniciar — reinicia o bot (dono e subdonos)',
+    '╰─',
     '',
     '╭─ ⚙️ *GERAL*',
     '│  !menu / !ajuda — mostra este menu',
@@ -1219,6 +1273,153 @@ async function iniciar() {
         } catch {
           await responder('⚠️ Não consegui abrir o grupo. O bot também precisa ser admin do grupo.');
         }
+        return;
+      }
+
+      // !dono — mostra quem é o dono e os subdonos do bot.
+      if (comando === 'dono') {
+        const dono = CONFIG.dono ? `@${CONFIG.dono.split('@')[0]}` : 'ninguém ainda';
+        const subs = CONFIG.subdonos.length
+          ? CONFIG.subdonos.map((s) => `@${s.split('@')[0]}`).join(', ')
+          : 'nenhum';
+        await responder(
+          `👑 *Dono do Sants Bot:* ${dono}\n🤝 *Subdonos:* ${subs}\n\nO dono muda com: !setdono @pessoa`,
+          { mentions: [CONFIG.dono, ...CONFIG.subdonos].filter(Boolean) },
+        );
+        return;
+      }
+
+      // !setdono — muda o dono do bot (só o dono atual).
+      // Se ainda não tem dono, a primeira pessoa a usar vira dona —
+      // por isso o primeiro !setdono precisa ser no privado com o bot,
+      // nunca no grupo, ou configure DONO_BOT no Termux.
+      if (comando === 'setdono') {
+        if (!CONFIG.dono && ehGrupo(chatId)) {
+          await responder('👑 Ainda não tem dono. O primeiro !setdono precisa ser no privado com o bot, não no grupo.');
+          return;
+        }
+        if (CONFIG.dono && !ehDono(remetente)) {
+          await responder('👑 Só o dono do bot pode mudar o dono. Veja quem é com !dono');
+          return;
+        }
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('👑 Use: !setdono @pessoa  (ou responda a mensagem dela com !setdono)');
+          return;
+        }
+        CONFIG.dono = alvo;
+        salvarConfig();
+        await responder(`👑 O dono do bot agora é @${alvo.split('@')[0]}!`, { mentions: [alvo] });
+        return;
+      }
+
+      // !addsubdono — adiciona um subdono (só o dono).
+      if (comando === 'addsubdono') {
+        if (!ehDono(remetente)) {
+          await responder('👑 Só o dono do bot pode adicionar subdono.');
+          return;
+        }
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('👑 Use: !addsubdono @pessoa');
+          return;
+        }
+        if (alvo === CONFIG.dono) {
+          await responder('👑 Essa pessoa já é o dono do bot!');
+          return;
+        }
+        if (!CONFIG.subdonos.includes(alvo)) {
+          CONFIG.subdonos.push(alvo);
+          salvarConfig();
+        }
+        await responder(`🤝 @${alvo.split('@')[0]} agora é subdono do bot!`, { mentions: [alvo] });
+        return;
+      }
+
+      // !delsubdono — remove um subdono (só o dono).
+      if (comando === 'delsubdono') {
+        if (!ehDono(remetente)) {
+          await responder('👑 Só o dono do bot pode remover subdono.');
+          return;
+        }
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('👑 Use: !delsubdono @pessoa');
+          return;
+        }
+        CONFIG.subdonos = CONFIG.subdonos.filter((s) => s !== alvo);
+        salvarConfig();
+        await responder(`🤝 @${alvo.split('@')[0]} não é mais subdono do bot.`, { mentions: [alvo] });
+        return;
+      }
+
+      // !subdonos — lista os subdonos do bot.
+      if (comando === 'subdonos') {
+        const lista = CONFIG.subdonos.length
+          ? CONFIG.subdonos.map((s, i) => `${i + 1}. @${s.split('@')[0]}`).join('\n')
+          : 'Nenhum subdono ainda. O dono adiciona com !addsubdono @pessoa';
+        await responder(`🤝 *Subdonos do Sants Bot:*\n\n${lista}`, { mentions: CONFIG.subdonos });
+        return;
+      }
+
+      // !setprefix — muda o prefixo do bot (dono e subdonos).
+      if (comando === 'setprefix') {
+        if (!ehDonoOuSub(remetente)) {
+          await responder('👑 Só o dono (ou subdono) pode mudar o prefixo do bot.');
+          return;
+        }
+        const novo = (args[0] || '').trim();
+        if (!novo || novo.length > 3) {
+          await responder('👑 Use: !setprefix <símbolo>\nExemplo: !setprefix .  (depois os comandos viram .menu, .ping...)');
+          return;
+        }
+        CONFIG.prefixo = novo;
+        PREFIXO = novo;
+        salvarConfig();
+        await responder(`👑 Prefixo mudado para "${novo}"! Agora os comandos são ${novo}menu, ${novo}ping...`);
+        return;
+      }
+
+      // !bc / !transmitir — transmite uma mensagem para todos os grupos
+      // do bot (dono e subdonos).
+      if (comando === 'bc' || comando === 'transmitir') {
+        if (!ehDonoOuSub(remetente)) {
+          await responder('👑 Só o dono (ou subdono) pode transmitir mensagem.');
+          return;
+        }
+        const textoBc = args.join(' ').trim();
+        if (!textoBc) {
+          await responder('👑 Use: !bc <mensagem>\nExemplo: !bc O bot vai reiniciar às 22h!');
+          return;
+        }
+        let grupos = {};
+        try {
+          grupos = await sock.groupFetchAllParticipating();
+        } catch {
+          await responder('⚠️ Não consegui listar os grupos do bot.');
+          return;
+        }
+        const ids = Object.keys(grupos);
+        let enviadas = 0;
+        for (const gid of ids) {
+          try {
+            await sock.sendMessage(gid, { text: `📢 *Mensagem do dono do Sants Bot:*\n\n${textoBc}` });
+            enviadas++;
+          } catch {}
+        }
+        await responder(`📢 Transmitido para ${enviadas} de ${ids.length} grupo(s).`);
+        return;
+      }
+
+      // !reiniciar — reinicia o bot (dono e subdonos).
+      // O processo sai; no Termux, rode npm start de novo para ligar.
+      if (comando === 'reiniciar') {
+        if (!ehDonoOuSub(remetente)) {
+          await responder('👑 Só o dono (ou subdono) pode reiniciar o bot.');
+          return;
+        }
+        await responder('🔄 Reiniciando o Sants Bot... Rode npm start de novo no Termux para ligar.');
+        setTimeout(() => process.exit(0), 1000);
         return;
       }
 

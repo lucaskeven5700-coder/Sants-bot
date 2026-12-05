@@ -79,6 +79,27 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 | `!ping` | Responde `pong` + tempo online do bot |
 | `!download` | Explica que download não está ativado (veja abaixo) |
 
+### 👑 Dono do bot
+
+| Comando | O que faz |
+| --- | --- |
+| `!dono` | Mostra o dono e os subdonos do bot |
+| `!setdono @pessoa` | Muda o dono do bot (só o dono atual) |
+| `!addsubdono @pessoa` | Adiciona um subdono (só o dono) |
+| `!delsubdono @pessoa` | Remove um subdono (só o dono) |
+| `!subdonos` | Lista os subdonos |
+| `!setprefix <símbolo>` | Muda o prefixo do bot (dono e subdonos) |
+| `!bc <mensagem>` | Transmite a mensagem para todos os grupos do bot (dono e subdonos) |
+| `!reiniciar` | Reinicia o bot (dono e subdonos) — depois rode `npm start` de novo no Termux |
+
+O dono, os subdonos e o prefixo ficam salvos no arquivo `config.json`, criado na pasta do bot — ele **não** vai para o GitHub. Para já começar com o dono certo, rode o bot assim no Termux:
+
+```
+DONO_BOT=5511999999999 npm start
+```
+
+(trocando pelo seu número, só dígitos com DDI + DDD). Sem isso, a primeira pessoa a mandar `!setdono` no **privado** com o bot vira dona — por isso faça isso rápido assim que ligar o bot, e nunca no grupo.
+
 ### ⚡ Sem prefixo (só digitar, sem `!`)
 
 | Comando | O que faz |

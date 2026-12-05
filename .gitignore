@@ -1,0 +1,6 @@
+auth/
+node_modules/
+config.json
+.sticker-*.jpg
+.sticker-*.webp
+.play-*.*
