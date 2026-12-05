@@ -55,6 +55,18 @@ const COMANDOS_SEM_PREFIXO = {
   take: 'take', // take nome | autor — renomeia a figurinha respondida
   ban: 'kick', // ban @pessoa — expulsa do grupo (igual ao !kick)
   kick: 'kick', // kick @pessoa — igual ao ban
+  play: 'play', // play <música ou link> — baixa o áudio do YouTube
+  fechargp: 'fechargp', // fechargp — fecha o grupo (só admins)
+  abrirgp: 'abrirgp', // abrirgp — abre o grupo (só admins)
+};
+// Frases sem prefixo com duas palavras — "fechar gp" / "abrir gp".
+// "abrir" ou "fechar" sozinhos NÃO valem, para não disparar no meio
+// de uma conversa normal.
+const FRASES_SEM_PREFIXO = {
+  'fechar gp': 'fechargp',
+  'fechar grupo': 'fechargp',
+  'abrir gp': 'abrirgp',
+  'abrir grupo': 'abrirgp',
 };
 const PASTA_AUTH = 'auth';
 const INICIO = Date.now();
@@ -402,9 +414,15 @@ function textoMenu() {
     '│  !regras — mostra as regras do grupo',
     '╰─',
     '',
+    '╭─ 🎵 *MÚSICA*',
+    '│  !play / play <música ou link> — baixa o áudio do YouTube',
+    '╰─ Precisa de yt-dlp instalado (pip install yt-dlp)',
+    '',
     '╭─ 🛡️ *MODERAÇÃO* (só admins do grupo)',
     '│  !kick / !banir / !remover @pessoa — remove a pessoa do grupo',
     '│  !promover / !promote @pessoa — vira admin do grupo',
+    '│  !fechargp / fechar gp — fecha o grupo (só admins falam)',
+    '│  !abrirgp / abrir gp — abre o grupo de novo',
     '╰─ O bot também precisa ser admin para isso funcionar.',
     '',
     '╭─ ⚙️ *GERAL*',
@@ -417,6 +435,8 @@ function textoMenu() {
     '│  S — faz figurinha (responda uma imagem com S)',
     '│  take <nome> | <autor> — renomeia a figurinha respondida',
     '│  ban @pessoa — expulsa do grupo (só admins, igual ao !kick)',
+    '│  play <música> — baixa o áudio do YouTube',
+    '│  fechar gp / abrir gp — fecha e abre o grupo (só admins)',
     '╰─',
     '',
     '💡 Dica: responda uma foto com !figurinha e depois',
@@ -449,6 +469,12 @@ function interpretarComando(texto) {
     const comando = (partes[0] || '').toLowerCase();
     if (!comando) return null;
     return { comando, args: partes.slice(1), partes };
+  }
+  const textoMin = texto.trim().toLowerCase();
+  for (const [frase, mapeado] of Object.entries(FRASES_SEM_PREFIXO)) {
+    if (textoMin === frase || textoMin.startsWith(frase + ' ')) {
+      return { comando: mapeado, args: [], partes: [mapeado] };
+    }
   }
   const palavras = texto.trim().split(/\s+/);
   const chave = (palavras[0] || '').toLowerCase();
@@ -630,7 +656,7 @@ async function iniciar() {
     if (connection === 'open') {
       TENTATIVAS_RECONEXAO = 0; // conectou: zera o contador de reconexão
       console.log('✅ Sants Bot conectado! 👻');
-      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !waifus, !ranking, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover   |   Sem prefixo: D, S, take, ban`);
+      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !waifus, !ranking, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover, !play, !fechargp, !abrirgp   |   Sem prefixo: D, S, take, ban, play, fechar gp, abrir gp`);
     }
 
     if (connection === 'close') {
@@ -801,6 +827,72 @@ async function iniciar() {
         return;
       }
 
+      // !play / play — baixa o áudio do YouTube com yt-dlp (externo).
+      // Precisa de yt-dlp instalado no sistema (`pip install yt-dlp`)
+      // e de ffmpeg para converter para mp3 (já vem no Termux).
+      // Sem yt-dlp, o bot explica como instalar em vez de fingir que baixou.
+      if (comando === 'play') {
+        const busca = args.join(' ').trim();
+        if (!busca) {
+          await responder('🎵 Use: play <nome da música ou link do YouTube>\nExemplo: play Imagine Dragons Believer');
+          return;
+        }
+        try {
+          await execFileAsync('yt-dlp', ['--version']);
+        } catch {
+          await responder(
+            [
+              '🎵 Para o play funcionar, instale o yt-dlp no Termux:',
+              '',
+              'pip install yt-dlp',
+              '',
+              'Depois use play de novo. O ffmpeg já vem instalado.',
+            ].join('\n'),
+          );
+          return;
+        }
+        await responder('🎵 Baixando o áudio, aguarde... 🎧');
+        const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+        const base = path.join(__dirname, `.play-${sufixo}`);
+        const url = /^https?:\/\//i.test(busca) ? busca : `ytsearch1:${busca}`;
+        try {
+          await execFileAsync(
+            'yt-dlp',
+            [
+              '--no-playlist', '--no-warnings', '--max-filesize', '25M',
+              '-x', '--audio-format', 'mp3', '--audio-quality', '5',
+              '-o', `${base}.%(ext)s`, url,
+            ],
+            { timeout: 180000 },
+          );
+          const arquivo = `${base}.mp3`;
+          if (!fs.existsSync(arquivo)) {
+            await responder('⚠️ Não achei o áudio. Tente outro nome ou link.');
+            return;
+          }
+          if (fs.statSync(arquivo).size > 30 * 1024 * 1024) {
+            await responder('⚠️ O áudio ficou grande demais para enviar no WhatsApp.');
+            return;
+          }
+          await sock.sendMessage(
+            chatId,
+            { audio: fs.readFileSync(arquivo), mimetype: 'audio/mpeg', fileName: `${busca.slice(0, 50)}.mp3` },
+            { quoted: msg },
+          );
+        } catch (e) {
+          console.error('Erro no play:', e.message);
+          await responder('⚠️ Não consegui baixar esse áudio. Confira o nome/link e tente de novo.');
+        } finally {
+          // Limpa os arquivos temporários do download (.mp3 ou restos).
+          try {
+            for (const f of fs.readdirSync(__dirname)) {
+              if (f.startsWith(`.play-${sufixo}.`)) fs.unlinkSync(path.join(__dirname, f));
+            }
+          } catch {}
+        }
+        return;
+      }
+
       // !download / !tiktok / !yt / !baixar — PLACEHOLDER, não implementado.
       // Baixar vídeo de TikTok / YouTube precisa de uma lib externa
       // (ex.: yt-dlp, instalado no sistema, chamado via child_process)
@@ -817,14 +909,14 @@ async function iniciar() {
       if (comando === 'download' || comando === 'tiktok' || comando === 'yt' || comando === 'baixar') {
         await responder(
           [
-            '⬇️ Download não está disponível nesta versão do bot.',
+            '⬇️ Download de vídeo não está disponível nesta versão do bot.',
             '',
             'Baixar vídeo de TikTok / YouTube precisa de uma ferramenta',
             'externa (ex.: yt-dlp) e pode violar os termos dessas',
-            'plataformas — por isso o bot não baixa nada.',
+            'plataformas — por isso o bot não baixa vídeo.',
             '',
-            'Se quiser ativar um dia, veja o comentário do comando',
-            '!download no index.js e o README.md.',
+            '🎵 Para áudio, use: play <nome da música ou link>',
+            'O play baixa só o áudio do YouTube (precisa de yt-dlp).',
           ].join('\n'),
         );
         return;
@@ -1086,6 +1178,46 @@ async function iniciar() {
           await responder(`👑 @${alvo.split('@')[0]} agora é admin do grupo!`, { mentions: [alvo] });
         } catch {
           await responder('⚠️ Não consegui promover. O bot também precisa ser admin do grupo.');
+        }
+        return;
+      }
+
+      // !fechargp / fechar gp — fecha o grupo: só admins mandam mensagem.
+      if (comando === 'fechargp' || comando === 'fechar') {
+        if (!ehGrupo(chatId)) {
+          await responder('🛡️ O fechar gp só funciona em grupo.');
+          return;
+        }
+        const participantes = await participantesDoGrupo(sock, chatId);
+        if (!ehAdmin(participantes, remetente)) {
+          await responder('🛡️ Só admins do grupo podem fechar o grupo.');
+          return;
+        }
+        try {
+          await sock.groupSettingUpdate(chatId, 'announcement');
+          await responder('🔒 Grupo fechado! Agora só os admins podem mandar mensagem.');
+        } catch {
+          await responder('⚠️ Não consegui fechar o grupo. O bot também precisa ser admin do grupo.');
+        }
+        return;
+      }
+
+      // !abrirgp / abrir gp — abre o grupo de novo: todo mundo pode falar.
+      if (comando === 'abrirgp' || comando === 'abrir') {
+        if (!ehGrupo(chatId)) {
+          await responder('🛡️ O abrir gp só funciona em grupo.');
+          return;
+        }
+        const participantes = await participantesDoGrupo(sock, chatId);
+        if (!ehAdmin(participantes, remetente)) {
+          await responder('🛡️ Só admins do grupo podem abrir o grupo.');
+          return;
+        }
+        try {
+          await sock.groupSettingUpdate(chatId, 'not_announcement');
+          await responder('🔓 Grupo aberto! Todo mundo pode mandar mensagem de novo.');
+        } catch {
+          await responder('⚠️ Não consegui abrir o grupo. O bot também precisa ser admin do grupo.');
         }
         return;
       }

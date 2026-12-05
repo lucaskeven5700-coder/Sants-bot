@@ -65,6 +65,8 @@ Exemplo:
 | --- | --- |
 | `!kick @pessoa` | Remove a pessoa do grupo (ou responda a mensagem dela com `!kick`) |
 | `!promover @pessoa` | Vira admin do grupo (ou responda a mensagem dela com `!promover`) |
+| `!fechargp` / `fechar gp` | Fecha o grupo — só admins podem mandar mensagem |
+| `!abrirgp` / `abrir gp` | Abre o grupo de novo — todo mundo pode falar |
 
 O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem. Se ele não for admin, ele avisa.
 
@@ -85,14 +87,28 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 | `S` | Faz figurinha — responda uma imagem com `S` |
 | `take <nome> \| <autor>` | Renomeia a figurinha respondida (ex.: `take Meu Pack \| Eu`) |
 | `ban @pessoa` | Expulsa a pessoa do grupo, igual ao `!kick` (só admins) |
+| `play <música>` | Baixa o áudio do YouTube (precisa de `yt-dlp`, veja abaixo) |
+| `fechar gp` / `abrir gp` | Fecha e abre o grupo (só admins) |
+
+### 🎵 Música
+
+| Comando | O que faz |
+| --- | --- |
+| `!play <música ou link>` / `play <música ou link>` | Baixa o áudio do YouTube e manda no chat |
+
+O play usa o `yt-dlp` (externo) e o `ffmpeg` para converter para mp3. Para ativar no Termux:
+
+```
+pip install yt-dlp
+```
+
+Sem o `yt-dlp`, o bot avisa como instalar em vez de fingir que baixou.
 
 ## Download de vídeo (TikTok / YouTube) — placeholder
 
-O comando `!download` existe, mas **não baixa nada** nesta versão.
+O comando `!download` existe, mas **não baixa vídeo** nesta versão.
 
-Baixar vídeo de TikTok / YouTube precisa de uma ferramenta externa (ex.: `yt-dlp`, instalado no sistema) e pode violar os termos dessas plataformas — por isso deixei só como **placeholder comentado** no `index.js`, sem implementar download pirata.
-
-No código, no bloco do comando `!download`, tem um comentário mostrando onde o `yt-dlp` entraria, caso você queira ativar um dia entendendo os riscos. O bot, hoje, só responde explicando isso.
+Baixar vídeo de TikTok / YouTube precisa de uma ferramenta externa (ex.: `yt-dlp`, instalado no sistema) e pode violar os termos dessas plataformas — por isso deixei só como **placeholder** no `index.js`, sem implementar download de vídeo. O áudio, por outro lado, funciona com o `play` (veja acima).
 
 ## Como instalar
 
