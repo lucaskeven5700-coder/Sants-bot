@@ -1,0 +1,641 @@
+/**
+ * Sants Bot — bot de WhatsApp completo, feito do zero.
+ *
+ * Inspiração (conceitos, não cópia de código):
+ *  - NazunaBot: sistema de waifu / anime (!roll, !claim, !perfil, raridades)
+ *  - Hutao Bot: bot brasileiro multi-funções, tema Hu Tao / Genshin,
+ *    menu bonito com emojis, figurinha, jogos de grupo e moderação.
+ *
+ * Personalidade: divertida, no estilo da Hu Tao — diretora da
+ * funerária, adora uma piada com fantasminha 👻 e lanterna. Mas o
+ * bot se chama Sants Bot, feito para o Lucas.
+ *
+ * Biblioteca: @whiskeysockets/baileys (oficial, multi-device).
+ * Sem chave de API, sem API externa de anime — tudo local.
+ *
+ * Como usar:
+ *   npm install
+ *   node index.js
+ *   Escaneie o QR Code em WhatsApp > Aparelhos conectados.
+ *
+ * Aviso: bots não oficiais violam os Termos do WhatsApp e o número
+ * pode ser banido. Use um número secundário, nunca o seu número
+ * principal. Veja o README.md.
+ */
+
+const {
+  default: makeWASocket,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+  downloadMediaMessage,
+} = require('@whiskeysockets/baileys');
+const qrcode = require('qrcode-terminal');
+const pino = require('pino');
+
+const PREFIXO = '!';
+const PASTA_AUTH = 'auth';
+const INICIO = Date.now();
+
+// Cooldown do !roll: 30 segundos por pessoa (anti-spam do grupo).
+const COOLDOWN_ROLL_MS = 30 * 1000;
+
+// ---------------------------------------------------------------------------
+// Regras do grupo — edite à vontade. O !regras mostra esta lista.
+// ---------------------------------------------------------------------------
+const REGRAS_DO_GRUPO = [
+  '1️⃣ Respeite todo mundo — sem xingamento, preconceito ou briga.',
+  '2️⃣ Sem spam, flood ou corrente.',
+  '3️⃣ Sem conteúdo +18, gore ou pirataria.',
+  '4️⃣ Figurinha é com !figurinha respondendo a imagem.',
+  '5️⃣ Roll de waifu tem cooldown de 30 segundos por pessoa.',
+  '6️⃣ Quem desrespeitar as regras pode levar kick dos admins.',
+  '7️⃣ Divirtam-se! 👻',
+];
+
+// ---------------------------------------------------------------------------
+// Lista local de waifus — sem API externa, sem chave.
+// Raridades com peso no sorteio: Comum 50%, Rara 30%, Épica 15%, Lendária 5%.
+// Adicione ou troque personagens aqui.
+// ---------------------------------------------------------------------------
+const WAIFUS = [
+  // Comum
+  { nome: 'Sakura Haruno', anime: 'Naruto', raridade: 'Comum' },
+  { nome: 'Nami', anime: 'One Piece', raridade: 'Comum' },
+  { nome: 'Hinata Hyuga', anime: 'Naruto', raridade: 'Comum' },
+  { nome: 'Usagi Tsukino', anime: 'Sailor Moon', raridade: 'Comum' },
+  { nome: 'Taiga Aisaka', anime: 'Toradora!', raridade: 'Comum' },
+  // Rara
+  { nome: 'Nezuko Kamado', anime: 'Demon Slayer', raridade: 'Rara' },
+  { nome: 'Anya Forger', anime: 'Spy x Family', raridade: 'Rara' },
+  { nome: 'Marin Kitagawa', anime: 'My Dress-Up Darling', raridade: 'Rara' },
+  { nome: 'Asuna Yuuki', anime: 'Sword Art Online', raridade: 'Rara' },
+  { nome: 'Ochaco Uraraka', anime: 'My Hero Academia', raridade: 'Rara' },
+  // Épica
+  { nome: 'Rem', anime: 'Re:Zero', raridade: 'Épica' },
+  { nome: 'Zero Two', anime: 'Darling in the Franxx', raridade: 'Épica' },
+  { nome: 'Megumin', anime: 'Konosuba', raridade: 'Épica' },
+  { nome: 'Mikasa Ackerman', anime: 'Attack on Titan', raridade: 'Épica' },
+  { nome: 'Yor Forger', anime: 'Spy x Family', raridade: 'Épica' },
+  // Lendária
+  { nome: 'Hatsune Miku', anime: 'Vocaloid', raridade: 'Lendária' },
+  { nome: 'Violet Evergarden', anime: 'Violet Evergarden', raridade: 'Lendária' },
+  { nome: 'Hu Tao', anime: 'Genshin Impact', raridade: 'Lendária' },
+  { nome: 'Frieren', anime: 'Frieren', raridade: 'Lendária' },
+  { nome: 'Saber', anime: 'Fate/stay night', raridade: 'Lendária' },
+];
+
+// Quiz de anime — perguntas locais, sem API.
+const QUIZ = [
+  {
+    pergunta: 'Qual é o anime da Hatsune Miku?',
+    opcoes: ['Naruto', 'Vocaloid', 'One Piece', 'Dragon Ball'],
+    correta: 1,
+  },
+  {
+    pergunta: 'Em Demon Slayer, qual é o nome da irmã do Tanjiro?',
+    opcoes: ['Nezuko', 'Anya', 'Rem', 'Nami'],
+    correta: 0,
+  },
+  {
+    pergunta: 'Qual personagem é conhecida como a "Zero Two"?',
+    opcoes: ['Asuna', 'Zero Two', 'Mikasa', 'Sakura'],
+    correta: 1,
+  },
+  {
+    pergunta: 'Em Genshin Impact, a Hu Tao é diretora de quê?',
+    opcoes: ['Uma escola', 'Uma funerária', 'Um restaurante', 'Uma guilda'],
+    correta: 1,
+  },
+  {
+    pergunta: 'Qual anime tem a Anya Forger?',
+    opcoes: ['Spy x Family', 'Re:Zero', 'Konosuba', 'Toradora!'],
+    correta: 0,
+  },
+  {
+    pergunta: 'Qual é o poder principal da Megumin, de Konosuba?',
+    opcoes: ['Cura', 'Magia de explosão', 'Espada sagrada', 'Teletransporte'],
+    correta: 1,
+  },
+  {
+    pergunta: 'Em One Piece, quem é a navegadora do bando do Luffy?',
+    opcoes: ['Nami', 'Robin', 'Hinata', 'Yor'],
+    correta: 0,
+  },
+  {
+    pergunta: 'Em Re:Zero, qual é o nome da empregada de cabelo azul?',
+    opcoes: ['Ram', 'Rem', 'Emilia', 'Frieren'],
+    correta: 1,
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Armazenamento em memória (starter).
+// - rollAtual: último roll de cada conversa, esperando !claim.
+// - colecao: waifus que cada usuário já reivindicou.
+// - ultimoRoll: quando cada usuário rolou pela última vez (cooldown).
+// - quizAtual: pergunta ativa de cada conversa.
+// ATENÇÃO: ao reiniciar o bot, tudo isso é apagado. Para persistir de
+// verdade, salve em um arquivo JSON ou em um banco (ex.: SQLite).
+// ---------------------------------------------------------------------------
+/** Map<chatId, { waifu, reivindicadaPor }> */
+const rollAtual = new Map();
+/** Map<userId, waifu[]> */
+const colecao = new Map();
+/** Map<userId, timestamp> */
+const ultimoRoll = new Map();
+/** Map<chatId, { pergunta, opcoes, correta }> */
+const quizAtual = new Map();
+
+// ---------------------------------------------------------------------------
+// Utilidades
+// ---------------------------------------------------------------------------
+function formatarUptime(ms) {
+  const segundos = Math.floor(ms / 1000);
+  const h = Math.floor(segundos / 3600);
+  const m = Math.floor((segundos % 3600) / 60);
+  const s = segundos % 60;
+  return `${h}h ${m}m ${s}s`;
+}
+
+function emojiRaridade(raridade) {
+  return { Comum: '⚪', Rara: '🔵', Épica: '🟣', Lendária: '🟡' }[raridade] || '✨';
+}
+
+/** Sorteia uma waifu com peso por raridade. */
+function sortearWaifu() {
+  const sorteio = Math.random();
+  const raridade = sorteio < 0.5 ? 'Comum' : sorteio < 0.8 ? 'Rara' : sorteio < 0.95 ? 'Épica' : 'Lendária';
+  const pool = WAIFUS.filter((w) => w.raridade === raridade);
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function textoMenu() {
+  return [
+    '👻 *SANTS BOT* 👻',
+    'Olá, mortal! Eu sou a Sants Bot, sua guia do além (e do grupo).',
+    'Hehe~ Preparada? Vamos ao menu!',
+    '',
+    '╭─ 🌸 *WAIFU / ANIME* (estilo Nazuna)',
+    '│  !roll — sorteia uma waifu',
+    '│  !waifu — mesmo que !roll',
+    '│  !claim — reivindica a waifu do último roll',
+    '│  !perfil — mostra suas waifus',
+    '│  !waifus — lista todas as waifus do bot',
+    '│  !ranking — quem tem mais waifus',
+    '╰─ Cooldown do roll: 30s por pessoa',
+    '',
+    '╭─ 🎲 *JOGOS E DIVERSÃO*',
+    '│  !dado [lados] — rola um dado (padrão: 6 lados)',
+    '│  !ppt <pedra|papel|tesoura> — pedra, papel e tesoura',
+    '│  !quiz — pergunta de anime (responda com !quiz <a|b|c|d>)',
+    '╰─',
+    '',
+    '╭─ 🖼️ *FIGURINHA E GRUPO*',
+    '│  !figurinha — responda uma imagem com este comando',
+    '│  !sticker — mesmo que !figurinha',
+    '│  !todos — marca todo mundo do grupo (só admins)',
+    '│  !tagall — mesmo que !todos',
+    '│  !regras — mostra as regras do grupo',
+    '╰─',
+    '',
+    '╭─ 🛡️ *MODERAÇÃO* (só admins do grupo)',
+    '│  !kick @pessoa — remove a pessoa do grupo',
+    '│  !promover @pessoa — vira admin do grupo',
+    '╰─ O bot também precisa ser admin para isso funcionar.',
+    '',
+    '╭─ ⚙️ *GERAL*',
+    '│  !menu — mostra este menu',
+    '│  !ajuda — mostra este menu',
+    '│  !ping — responde pong + tempo online',
+    '│  !download — baixar vídeo (veja o aviso no README)',
+    '╰─',
+    '',
+    '💡 Dica: responda uma foto com !figurinha e depois',
+    'use !roll e !claim no grupo. Boa sorte, mortal! 🔥',
+  ].join('\n');
+}
+
+/** Extrai o texto de uma mensagem (texto simples, legenda ou texto estendido). */
+function extrairTexto(msg) {
+  const m = msg.message || {};
+  return (
+    m.conversation ||
+    m.extendedTextMessage?.text ||
+    m.imageMessage?.caption ||
+    m.videoMessage?.caption ||
+    ''
+  ).trim();
+}
+
+function ehGrupo(chatId) {
+  return chatId.endsWith('@g.us');
+}
+
+/** Retorna os participantes de um grupo (ou [] se falhar). */
+async function participantesDoGrupo(sock, chatId) {
+  try {
+    const meta = await sock.groupMetadata(chatId);
+    return meta.participants || [];
+  } catch {
+    return [];
+  }
+}
+
+function ehAdmin(participantes, userId) {
+  const p = participantes.find((x) => x.id === userId);
+  return p && (p.admin === 'admin' || p.admin === 'superadmin');
+}
+
+/** Extrai o alvo de um comando de moderação: @mencionado ou mensagem citada. */
+function extrairAlvo(msg, partes) {
+  const ctx = msg.message?.extendedTextMessage?.contextInfo;
+  const mencionados = ctx?.mentionedJid || [];
+  if (mencionados.length > 0) return mencionados[0];
+  if (ctx?.participant) return ctx.participant;
+  const numero = (partes[1] || '').replace(/[^0-9]/g, '');
+  if (numero) return `${numero}@s.whatsapp.net`;
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Conexão
+// ---------------------------------------------------------------------------
+async function iniciar() {
+  const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH);
+  const { version } = await fetchLatestBaileysVersion();
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger: pino({ level: 'silent' }), // silencia os logs do Baileys
+    printQRInTerminal: false, // o QR é impresso manualmente abaixo
+  });
+
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', (update) => {
+    const { connection, lastDisconnect, qr } = update;
+
+    if (qr) {
+      console.log('\n📱 Escaneie o QR Code no WhatsApp:');
+      console.log('   WhatsApp > Aparelhos conectados > Conectar um aparelho\n');
+      qrcode.generate(qr, { small: true });
+    }
+
+    if (connection === 'open') {
+      console.log('✅ Sants Bot conectado! 👻');
+      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !dado, !ppt, !quiz, !todos, !regras`);
+    }
+
+    if (connection === 'close') {
+      const motivo = lastDisconnect?.error?.output?.statusCode;
+      const deslogado = motivo === DisconnectReason.loggedOut;
+      console.log(`\n❌ Conexão fechada (código ${motivo}).`);
+      if (deslogado) {
+        console.log('   Você foi desconectado. Apague a pasta "auth" e escaneie o QR de novo.');
+        return;
+      }
+      console.log('   Tentando reconectar em 3 segundos...');
+      setTimeout(iniciar, 3000);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Recebimento de mensagens
+  // -------------------------------------------------------------------------
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    const msg = messages[0];
+    if (!msg.message || msg.key.fromMe) return;
+
+    const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
+    const remetente = msg.key.participant || chatId; // quem enviou
+    const texto = extrairTexto(msg);
+    if (!texto.startsWith(PREFIXO)) return;
+
+    const partes = texto.slice(PREFIXO.length).trim().split(/\s+/);
+    const comando = (partes[0] || '').toLowerCase();
+    const args = partes.slice(1);
+
+    // Envia a resposta na mesma conversa, citando a mensagem original.
+    const responder = (textoResposta, opcoes = {}) =>
+      sock.sendMessage(chatId, { text: textoResposta, ...opcoes }, { quoted: msg });
+
+    try {
+      // !menu e !ajuda
+      if (comando === 'menu' || comando === 'ajuda') {
+        await responder(textoMenu());
+        return;
+      }
+
+      // !ping
+      if (comando === 'ping') {
+        await responder(`🏓 pong!\n⏱️ Online há: ${formatarUptime(Date.now() - INICIO)}\n👻 A Sants Bot está viva... ou quase!`);
+        return;
+      }
+
+      // !sticker / !figurinha — responda uma imagem com o comando.
+      if (comando === 'sticker' || comando === 'figurinha') {
+        const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const imagemCitada = citada?.imageMessage;
+        const imagemDireta = msg.message?.imageMessage;
+
+        if (!imagemCitada && !imagemDireta) {
+          await responder('🖼️ Para criar uma figurinha, responda uma imagem com !figurinha.');
+          return;
+        }
+
+        // Baixa a imagem citada (ou a enviada junto com o comando).
+        const mensagemImagem = imagemCitada
+          ? { key: msg.key, message: citada }
+          : msg;
+        const buffer = await downloadMediaMessage(mensagemImagem, 'buffer', {});
+
+        await sock.sendMessage(chatId, { sticker: buffer }, { quoted: msg });
+        return;
+      }
+
+      // !download / !tiktok / !yt / !baixar — PLACEHOLDER, não implementado.
+      // Baixar vídeo de TikTok / YouTube precisa de uma lib externa
+      // (ex.: yt-dlp, instalado no sistema, chamado via child_process)
+      // e pode violar os termos dessas plataformas. Por isso este bot
+      // NÃO baixa nada: ele só explica. Se quiser implementar um dia,
+      // o lugar é aqui — veja o bloco comentado abaixo.
+      //
+      // --- PLACEHOLDER COMENTADO (não execute sem entender os riscos) ---
+      // const { execFile } = require('child_process');
+      // // Exige: yt-dlp instalado no sistema (`pip install yt-dlp` ou apt).
+      // // execFile('yt-dlp', ['-f', 'mp4', url, '-o', 'video.mp4'], ...)
+      // // Depois: sock.sendMessage(chatId, { video: fs.readFileSync('video.mp4') })
+      // ------------------------------------------------------------------
+      if (comando === 'download' || comando === 'tiktok' || comando === 'yt' || comando === 'baixar') {
+        await responder(
+          [
+            '⬇️ Download não está ativado neste bot.',
+            '',
+            'Baixar vídeo de TikTok / YouTube precisa de uma ferramenta',
+            'externa (ex.: yt-dlp) e pode violar os termos dessas',
+            'plataformas — por isso deixei só como placeholder',
+            'comentado no código, sem baixar nada.',
+            '',
+            'Se quiser ativar um dia, veja o comentário do comando',
+            '!download no index.js e o README.md.',
+          ].join('\n'),
+        );
+        return;
+      }
+
+      // !roll / !waifu — sorteia uma waifu para a conversa (com cooldown).
+      if (comando === 'roll' || comando === 'waifu') {
+        const agora = Date.now();
+        const ultimo = ultimoRoll.get(remetente) || 0;
+        const faltaMs = COOLDOWN_ROLL_MS - (agora - ultimo);
+        if (faltaMs > 0) {
+          const faltaSeg = Math.ceil(faltaMs / 1000);
+          await responder(`⏳ Calma, mortal! Espere ${faltaSeg}s para rolar de novo.`);
+          return;
+        }
+        ultimoRoll.set(remetente, agora);
+
+        const waifu = sortearWaifu();
+        rollAtual.set(chatId, { waifu, reivindicadaPor: null });
+        await responder(
+          [
+            '🎲 *Você rolou uma waifu!*',
+            '',
+            `${emojiRaridade(waifu.raridade)} *${waifu.nome}*`,
+            `📺 Anime: ${waifu.anime}`,
+            `✨ Raridade: ${waifu.raridade}`,
+            '',
+            'Digite !claim para reivindicar ela antes de outra pessoa!',
+          ].join('\n'),
+        );
+        return;
+      }
+
+      // !claim — reivindica a waifu do último roll da conversa.
+      if (comando === 'claim') {
+        const atual = rollAtual.get(chatId);
+        if (!atual) {
+          await responder('🎲 Nenhuma waifu rolada aqui ainda. Use !roll primeiro.');
+          return;
+        }
+        if (atual.reivindicadaPor) {
+          await responder('😢 Essa waifu já foi reivindicada. Use !roll para sortear outra. Hehe~');
+          return;
+        }
+        atual.reivindicadaPor = remetente;
+        const minhas = colecao.get(remetente) || [];
+        minhas.push(atual.waifu);
+        colecao.set(remetente, minhas);
+        await responder(
+          `🎉 Você reivindicou *${atual.waifu.nome}* (${atual.waifu.anime})!\n` +
+            `Ela agora está na sua coleção. Veja com !perfil`,
+        );
+        return;
+      }
+
+      // !perfil — mostra as waifus reivindicadas pelo usuário.
+      if (comando === 'perfil') {
+        const minhas = colecao.get(remetente) || [];
+        const nome = remetente.split('@')[0];
+        if (minhas.length === 0) {
+          await responder(
+            `👤 Perfil de @${nome}\n\nVocê ainda não tem waifus. 👻\nUse !roll e depois !claim para começar sua coleção!`,
+          );
+          return;
+        }
+        const lista = minhas
+          .map((w, i) => `${i + 1}. ${emojiRaridade(w.raridade)} ${w.nome} — ${w.anime} (${w.raridade})`)
+          .join('\n');
+        await responder(`👤 Perfil de @${nome}\n📦 Coleção (${minhas.length}):\n\n${lista}`);
+        return;
+      }
+
+      // !waifus — lista todas as waifus disponíveis, por raridade.
+      if (comando === 'waifus' || comando === 'lista') {
+        const porRaridade = ['Lendária', 'Épica', 'Rara', 'Comum']
+          .map((r) => {
+            const lista = WAIFUS.filter((w) => w.raridade === r)
+              .map((w) => `  ${emojiRaridade(r)} ${w.nome} — ${w.anime}`)
+              .join('\n');
+            return `${emojiRaridade(r)} *${r}:*\n${lista}`;
+          })
+          .join('\n\n');
+        await responder(`🌸 *Waifus do Sants Bot* (${WAIFUS.length}):\n\n${porRaridade}\n\nUse !roll para sortear uma!`);
+        return;
+      }
+
+      // !ranking — quem tem mais waifus (só em memória).
+      if (comando === 'ranking' || comando === 'top') {
+        const ranking = [...colecao.entries()]
+          .map(([userId, lista]) => ({ userId, total: lista.length }))
+          .sort((a, b) => b.total - a.total)
+          .slice(0, 10);
+        if (ranking.length === 0) {
+          await responder('🏆 Ninguém tem waifu ainda. Use !roll e !claim para entrar no ranking!');
+          return;
+        }
+        const lista = ranking
+          .map((r, i) => `${i + 1}. @${r.userId.split('@')[0]} — ${r.total} waifu(s)`)
+          .join('\n');
+        await responder(`🏆 *Ranking de colecionadores:*\n\n${lista}`);
+        return;
+      }
+
+      // !dado [lados] — rola um dado. Padrão: 6 lados.
+      if (comando === 'dado') {
+        const lados = parseInt(args[0], 10);
+        const max = Number.isFinite(lados) && lados >= 2 && lados <= 100 ? lados : 6;
+        const resultado = Math.floor(Math.random() * max) + 1;
+        await responder(`🎲 Você rolou um dado de ${max} lados: *${resultado}*`);
+        return;
+      }
+
+      // !ppt <pedra|papel|tesoura> — pedra, papel e tesoura contra o bot.
+      if (comando === 'ppt') {
+        const jogada = (args[0] || '').toLowerCase();
+        const mapa = { pedra: 'pedra', p: 'pedra', papel: 'papel', pa: 'papel', tesoura: 'tesoura', t: 'tesoura' };
+        const voce = mapa[jogada];
+        if (!voce) {
+          await responder('✊✋✌️ Use: !ppt <pedra|papel|tesoura>\nExemplo: !ppt pedra');
+          return;
+        }
+        const opcoes = ['pedra', 'papel', 'tesoura'];
+        const bot = opcoes[Math.floor(Math.random() * opcoes.length)];
+        const emoji = { pedra: '✊', papel: '✋', tesoura: '✌️' };
+        let resultado;
+        if (voce === bot) resultado = '🤝 Empate!';
+        else if (
+          (voce === 'pedra' && bot === 'tesoura') ||
+          (voce === 'papel' && bot === 'pedra') ||
+          (voce === 'tesoura' && bot === 'papel')
+        ) resultado = '🎉 Você ganhou! A Hu Tao... digo, a Sants Bot deixa você ganhar dessa vez. Hehe~';
+        else resultado = '😈 Eu ganhei! Melhor sorte na próxima, mortal!';
+        await responder(`Você: ${emoji[voce]} ${voce}\nEu: ${emoji[bot]} ${bot}\n\n${resultado}`);
+        return;
+      }
+
+      // !quiz — pergunta de anime. Sem argumento: nova pergunta.
+      // Com letra (a/b/c/d): responde a pergunta ativa.
+      if (comando === 'quiz') {
+        const letra = (args[0] || '').toLowerCase();
+        if (!letra) {
+          const q = QUIZ[Math.floor(Math.random() * QUIZ.length)];
+          quizAtual.set(chatId, q);
+          const opcoes = q.opcoes.map((o, i) => `${'abcd'[i]}) ${o}`).join('\n');
+          await responder(`🧠 *Quiz de anime!*\n\n${q.pergunta}\n\n${opcoes}\n\nResponda com: !quiz <a|b|c|d>`);
+          return;
+        }
+        const atual = quizAtual.get(chatId);
+        if (!atual) {
+          await responder('🧠 Nenhuma pergunta ativa. Use !quiz para começar uma!');
+          return;
+        }
+        const indice = 'abcd'.indexOf(letra);
+        if (indice === -1) {
+          await responder('🧠 Responda com uma letra: !quiz <a|b|c|d>');
+          return;
+        }
+        const certa = 'abcd'[atual.correta];
+        const acertou = indice === atual.correta;
+        quizAtual.delete(chatId);
+        await responder(
+          acertou
+            ? `✅ Acertou! A resposta era *${certa}) ${atual.opcoes[atual.correta]}*. Parabéns, mortal! 🎉`
+            : `❌ Errou! A resposta certa era *${certa}) ${atual.opcoes[atual.correta]}*. Tente de novo com !quiz`,
+        );
+        return;
+      }
+
+      // !todos / !tagall / !marcar — marca todo mundo do grupo (só admins).
+      if (comando === 'todos' || comando === 'tagall' || comando === 'marcar') {
+        if (!ehGrupo(chatId)) {
+          await responder('👥 O !todos só funciona em grupo.');
+          return;
+        }
+        const participantes = await participantesDoGrupo(sock, chatId);
+        if (!ehAdmin(participantes, remetente)) {
+          await responder('🛡️ Só admins do grupo podem usar o !todos.');
+          return;
+        }
+        const ids = participantes.map((p) => p.id);
+        const textoTodos = args.join(' ') || 'Atenção, pessoal!';
+        const mencoes = ids.map((id) => `@${id.split('@')[0]}`).join(' ');
+        await sock.sendMessage(chatId, { text: `📢 ${textoTodos}\n\n${mencoes}`, mentions: ids }, { quoted: msg });
+        return;
+      }
+
+      // !regras — mostra as regras do grupo.
+      if (comando === 'regras') {
+        await responder(`📜 *Regras do grupo:*\n\n${REGRAS_DO_GRUPO.join('\n')}`);
+        return;
+      }
+
+      // !kick — remove alguém do grupo (só admins, só em grupo).
+      if (comando === 'kick' || comando === 'banir' || comando === 'remover') {
+        if (!ehGrupo(chatId)) {
+          await responder('🛡️ O !kick só funciona em grupo.');
+          return;
+        }
+        const participantes = await participantesDoGrupo(sock, chatId);
+        if (!ehAdmin(participantes, remetente)) {
+          await responder('🛡️ Só admins do grupo podem usar o !kick.');
+          return;
+        }
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('🛡️ Use: !kick @pessoa  (ou responda a mensagem dela com !kick)');
+          return;
+        }
+        if (alvo === remetente) {
+          await responder('😅 Você não pode se dar kick, mortal!');
+          return;
+        }
+        try {
+          await sock.groupParticipantsUpdate(chatId, [alvo], 'remove');
+          await responder(`👢 @${alvo.split('@')[0]} foi removido do grupo.`);
+        } catch {
+          await responder('⚠️ Não consegui remover. O bot também precisa ser admin do grupo.');
+        }
+        return;
+      }
+
+      // !promover — vira admin do grupo (só admins, só em grupo).
+      if (comando === 'promover' || comando === 'promote') {
+        if (!ehGrupo(chatId)) {
+          await responder('🛡️ O !promover só funciona em grupo.');
+          return;
+        }
+        const participantes = await participantesDoGrupo(sock, chatId);
+        if (!ehAdmin(participantes, remetente)) {
+          await responder('🛡️ Só admins do grupo podem usar o !promover.');
+          return;
+        }
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('🛡️ Use: !promover @pessoa  (ou responda a mensagem dela com !promover)');
+          return;
+        }
+        try {
+          await sock.groupParticipantsUpdate(chatId, [alvo], 'promote');
+          await responder(`👑 @${alvo.split('@')[0]} agora é admin do grupo!`);
+        } catch {
+          await responder('⚠️ Não consegui promover. O bot também precisa ser admin do grupo.');
+        }
+        return;
+      }
+
+      // Comando desconhecido com o prefixo — ajuda rápida.
+      await responder('❓ Comando desconhecido, mortal! Digite !menu para ver os comandos. 👻');
+    } catch (erro) {
+      console.error('Erro ao processar comando:', erro);
+      await responder('⚠️ Ocorreu um erro ao processar o comando. Tente de novo.');
+    }
+  });
+}
+
+iniciar().catch((erro) => {
+  console.error('Falha ao iniciar o bot:', erro);
+  process.exit(1);
+});

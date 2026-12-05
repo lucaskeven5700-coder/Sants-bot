@@ -1,0 +1,144 @@
+# Sants Bot 👻
+
+Bot de WhatsApp completo, feito do zero com [Baileys](https://github.com/Whiskeysockets/Baileys) (biblioteca oficial, multi-device).
+
+Inspiração (conceitos, não cópia de código):
+
+- **NazunaBot:** sistema de waifu / anime — `!roll`, `!claim`, `!perfil`, raridades.
+- **Hutao Bot:** bot brasileiro multi-funções, tema Hu Tao / Genshin — menu completo e bonito com emojis, figurinha, jogos de grupo e moderação.
+
+> **Nome do bot:** Sants Bot — feito para o Lucas.
+>
+> **Personalidade:** divertida, no estilo da Hu Tao — diretora da funerária, adora uma piada com fantasminha 👻 e lanterna. O bot se chama Sants Bot, mas fala como a Hu Tao nas respostas.
+
+## Comandos
+
+Prefixo: `!`
+
+### 🌸 Waifu / Anime (estilo Nazuna)
+
+| Comando | O que faz |
+| --- | --- |
+| `!roll` | Sorteia uma waifu aleatória na conversa (cooldown: 30s por pessoa) |
+| `!waifu` | Mesmo que `!roll` |
+| `!claim` | Reivindica a waifu do último roll da conversa |
+| `!perfil` | Mostra as waifus que você já reivindicou |
+| `!waifus` | Lista todas as waifus do bot, por raridade |
+| `!ranking` | Quem tem mais waifus (top 10) |
+
+Raridades (com peso no sorteio): ⚪ Comum 50%, 🔵 Rara 30%, 🟣 Épica 15%, 🟡 Lendária 5%.
+
+São 20 waifus locais, incluindo Hatsune Miku, Rem, Zero Two, Nezuko, Anya, Megumin e a própria **Hu Tao** (Lendária, de Genshin Impact).
+
+Exemplo:
+
+```
+!roll
+→ 🎲 Você rolou uma waifu! Hatsune Miku — Vocaloid (Lendária)
+!claim
+→ 🎉 Você reivindicou Hatsune Miku!
+!perfil
+→ 👤 Perfil ... 📦 Coleção (1): Hatsune Miku
+```
+
+### 🎲 Jogos e diversão
+
+| Comando | O que faz |
+| --- | --- |
+| `!dado [lados]` | Rola um dado (padrão: 6 lados, ex.: `!dado 20`) |
+| `!ppt <pedra\|papel\|tesoura>` | Pedra, papel e tesoura contra o bot (ex.: `!ppt pedra`) |
+| `!quiz` | Pergunta de anime — responda com `!quiz <a\|b\|c\|d>` |
+
+### 🖼️ Figurinha e grupo
+
+| Comando | O que faz |
+| --- | --- |
+| `!figurinha` | Responda uma imagem com este comando para virar figurinha |
+| `!sticker` | Mesmo que `!figurinha` |
+| `!todos [mensagem]` | Marca todo mundo do grupo (só admins) |
+| `!tagall` | Mesmo que `!todos` |
+| `!regras` | Mostra as regras do grupo |
+
+### 🛡️ Moderação (só admins do grupo)
+
+| Comando | O que faz |
+| --- | --- |
+| `!kick @pessoa` | Remove a pessoa do grupo (ou responda a mensagem dela com `!kick`) |
+| `!promover @pessoa` | Vira admin do grupo (ou responda a mensagem dela com `!promover`) |
+
+O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem. Se ele não for admin, ele avisa.
+
+### ⚙️ Geral
+
+| Comando | O que faz |
+| --- | --- |
+| `!menu` | Mostra o menu completo, com todas as seções |
+| `!ajuda` | Mesmo que `!menu` |
+| `!ping` | Responde `pong` + tempo online do bot |
+| `!download` | Explica que download não está ativado (veja abaixo) |
+
+## Download de vídeo (TikTok / YouTube) — placeholder
+
+O comando `!download` existe, mas **não baixa nada** nesta versão.
+
+Baixar vídeo de TikTok / YouTube precisa de uma ferramenta externa (ex.: `yt-dlp`, instalado no sistema) e pode violar os termos dessas plataformas — por isso deixei só como **placeholder comentado** no `index.js`, sem implementar download pirata.
+
+No código, no bloco do comando `!download`, tem um comentário mostrando onde o `yt-dlp` entraria, caso você queira ativar um dia entendendo os riscos. O bot, hoje, só responde explicando isso.
+
+## Como instalar
+
+Precisa de **Node.js 20 ou mais novo**.
+
+```bash
+cd sants-bot
+npm install
+```
+
+## Como rodar
+
+```bash
+node index.js
+# ou
+npm start
+```
+
+1. Vai aparecer um **QR Code** no terminal.
+2. No celular, abra o WhatsApp > **Aparelhos conectados** > **Conectar um aparelho**.
+3. Escaneie o QR Code.
+4. Quando aparecer `✅ Sants Bot conectado!`, já pode mandar `!menu` no WhatsApp.
+
+Na primeira conexão, o bot cria a pasta `auth/` com a sessão. Não compartilhe essa pasta com ninguém — ela dá acesso à conta do WhatsApp conectada.
+
+Para parar o bot, aperte `Ctrl + C` no terminal.
+
+## Personalizar
+
+- **Waifus:** edite a lista `WAIFUS` no começo do `index.js` (nome, anime e raridade). O peso das raridades está na função `sortearWaifu()`.
+- **Quiz:** edite a lista `QUIZ` no `index.js` (pergunta, 4 opções e índice da correta).
+- **Regras:** edite `REGRAS_DO_GRUPO` no `index.js`.
+- **Cooldown do roll:** troque `COOLDOWN_ROLL_MS` no `index.js` (padrão: 30 segundos).
+- **Prefixo:** troque a constante `PREFIXO` no `index.js` (padrão: `!`).
+- **Novos comandos:** copie o bloco de um comando dentro do `sock.ev.on('messages.upsert', ...)` e adapte.
+
+## Persistência
+
+O roll atual, a coleção de cada usuário, o cooldown e o quiz ativo ficam **só na memória** nesta versão. Se o bot reiniciar, a coleção é apagada.
+
+Para persistir de verdade, salve os dados em um arquivo `colecao.json` ou em um banco como SQLite — isso é um bom próximo passo do projeto.
+
+## ⚠️ Aviso importante — leia antes de usar
+
+Bots com Baileys **não são oficiais** e violam os Termos de Serviço do WhatsApp. O número conectado **pode ser banido** pelo WhatsApp, temporária ou permanentemente.
+
+- Use **um número secundário**, nunca o seu número principal.
+- Não use para spam, nem para mandar mensagem em massa.
+- Se o número for banido, você pode perder o acesso às conversas dele.
+
+Para empresas ou uso comercial, a alternativa segura é a **API oficial do WhatsApp Business** (WhatsApp Business Platform / Cloud API), que é aprovada pelo WhatsApp e não usa QR Code nem sessão não oficial.
+
+## Arquivos
+
+- `index.js` — código do bot (conexão, waifu, jogos, grupo e moderação)
+- `package.json` — dependências e script `npm start`
+- `README.md` — este arquivo
+- `auth/` — criada na primeira conexão (sessão, não commitar nem compartilhar)
