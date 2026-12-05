@@ -31,6 +31,7 @@ const {
   default: makeWASocket,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   useMultiFileAuthState,
   downloadMediaMessage,
 } = require('@whiskeysockets/baileys');
@@ -293,12 +294,43 @@ function extrairAlvo(msg, partes) {
 // ---------------------------------------------------------------------------
 // Conexão
 // ---------------------------------------------------------------------------
+// Por que buscar a versão do WhatsApp Web?
+// O WhatsApp rejeita com erro 405 quando o bot anuncia uma versão antiga
+// do WhatsApp Web. O fetchLatestBaileysVersion() do Baileys 6.7.x está
+// quebrado (o arquivo no GitHub mudou de lugar, dá 404) e devolve a versão
+// velha embutida no pacote. Já o fetchLatestWaWebVersion() lê a versão
+// atual de web.whatsapp.com e funciona. Por isso tentamos ele primeiro
+// e só usamos o outro como reserva, checando isLatest.
+async function escolherVersaoWhatsApp() {
+  try {
+    const waWeb = await fetchLatestWaWebVersion();
+    if (waWeb?.isLatest && waWeb.version) {
+      console.log(`   Versão do WhatsApp Web: ${waWeb.version.join('.')}`);
+      return waWeb.version;
+    }
+    console.log('   Aviso: não consegui confirmar a versão mais nova do WhatsApp Web, tentando a do Baileys...');
+  } catch (e) {
+    console.log(`   Aviso: fetchLatestWaWebVersion falhou (${e.message}), tentando a do Baileys...`);
+  }
+  try {
+    const baileys = await fetchLatestBaileysVersion();
+    if (baileys?.isLatest && baileys.version) return baileys.version;
+    if (baileys?.version) {
+      console.log('   Aviso: usando versão do Baileys (pode estar desatualizada e dar erro 405).');
+      return baileys.version;
+    }
+  } catch (e) {
+    console.log(`   Aviso: fetchLatestBaileysVersion falhou (${e.message}).`);
+  }
+  return undefined; // deixa o Baileys usar o padrão dele
+}
+
 async function iniciar() {
   const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH);
-  const { version } = await fetchLatestBaileysVersion();
+  const version = await escolherVersaoWhatsApp();
 
   const sock = makeWASocket({
-    version,
+    ...(version ? { version } : {}),
     auth: state,
     logger: pino({ level: 'silent' }), // silencia os logs do Baileys
     printQRInTerminal: false, // o QR é impresso manualmente abaixo
@@ -320,7 +352,9 @@ async function iniciar() {
       console.log(`\n❌ Não consegui gerar o código: ${e.message}`);
       console.log('   Confira o número (só dígitos, com DDI + DDD) e tente de novo.');
       console.log('   Ex.: node index.js --codigo 5511999999999');
-      console.log('   Ou rode sem --codigo para usar o QR Code.\n');
+      console.log('   Ou rode sem --codigo para usar o QR Code.');
+      console.log('   Se der "Connection Closed" toda hora, apague a pasta auth e tente de novo:');
+      console.log('   rm -rf auth   (depois rode o bot de novo)\n');
     }
   }
 
@@ -351,6 +385,17 @@ async function iniciar() {
         console.log('   Você foi desconectado. Apague a pasta "auth" e conecte de novo.');
         console.log('   Por QR: node index.js');
         console.log('   Por código: node index.js --codigo 5511999999999');
+        return;
+      }
+      // 405 = o WhatsApp recusou a versão do WhatsApp Web que o bot anunciou.
+      // Reconectar em loop não resolve, só repete o erro. Pare e avise.
+      if (motivo === 405) {
+        console.log('   Erro 405: o WhatsApp recusou a versão do bot.');
+        console.log('   Faça isso, nessa ordem:');
+        console.log('   1) Aperte Ctrl+C para parar');
+        console.log('   2) git pull   (para pegar a correção da versão)');
+        console.log('   3) rm -rf auth   (limpa a sessão que falhou)');
+        console.log('   4) node index.js --codigo SEU_NUMERO');
         return;
       }
       console.log('   Tentando reconectar em 3 segundos...');

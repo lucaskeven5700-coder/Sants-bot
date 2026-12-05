@@ -109,3 +109,5 @@ Pra deixar 24h online de verdade, o certo é uma VPS ou hospedagem Node.js. O Te
 - **Bot desconecta sozinho:** bateria do Termux restrita. Coloque Sem restrições e rode `termux-wake-lock`.
 - **`node: command not found`:** rode `pkg install -y nodejs` de novo e feche e abra o Termux.
 - **Sessão expirou:** apague a pasta `auth/` e rode de novo pra gerar outro QR: `rm -rf auth && node index.js`
+- **Erro 405 / "Conexão fechada (código 405)" toda hora:** o WhatsApp recusou a versão velha do bot. Não adianta ficar reiniciando. Faça: `Ctrl+C`, depois `git pull`, depois `rm -rf auth`, depois `node index.js --codigo SEU_NUMERO` (ou `node index.js` para QR).
+- **"Não consegui gerar o código: Connection Closed":** mesma causa do 405, ou a sessão anterior ficou suja. Faça `rm -rf auth` e tente de novo com o bot atualizado (`git pull`).
