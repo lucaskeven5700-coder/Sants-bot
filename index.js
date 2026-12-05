@@ -480,7 +480,7 @@ async function iniciar() {
       console.log('   WhatsApp > Aparelhos conectados > Conectar um aparelho');
       console.log('   O QR troca a cada ~20 segundos, escaneie rápido.');
       console.log('   Se preferir código, saia com Ctrl+C e rode: node index.js --codigo 5511999999999\n');
-      qrcode.generate(qr, { small: false });
+      qrcode.generate(qr, { small: true });
     }
 
     if (qr && USAR_CODIGO) {
