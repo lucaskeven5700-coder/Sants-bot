@@ -66,11 +66,21 @@ termux-wake-lock
 
 ## 6. Rodar e conectar
 
+```bash
+npm start
+```
+
+Vai aparecer o painel **SANTS BOT** em RGB e o menu:
+
+```
+[1]  QR Code — escanear com o celular
+[2]  Código — digitar o número e receber um código de 8 dígitos
+Digite 1 ou 2:
+```
+
 ### Opção 1 — por QR Code
 
-```bash
-node index.js
-```
+Digite `1` e aperte Enter.
 
 Vai aparecer um QR Code no terminal.
 
@@ -80,7 +90,9 @@ Vai aparecer um QR Code no terminal.
 
 ### Opção 2 — por código (sem QR, melhor no Termux)
 
-Se o QR ficar ruim de escanear no celular, use o código de 8 dígitos. Troque o número pelo seu número secundário, só dígitos, com DDI + DDD:
+Digite `2` e aperte Enter. Depois digite o número secundário, só dígitos, com DDI + DDD, ex.: `5511999999999`.
+
+Ou pule o menu direto:
 
 ```bash
 node index.js --codigo 5511999999999

@@ -102,7 +102,17 @@ node index.js
 npm start
 ```
 
-### Opção 1 — por QR Code (padrão)
+Vai aparecer o painel **SANTS BOT** em RGB e o menu:
+
+```
+[1]  QR Code — escanear com o celular
+[2]  Código — digitar o número e receber um código de 8 dígitos
+Digite 1 ou 2:
+```
+
+### Opção 1 — por QR Code
+
+Digite `1` e aperte Enter.
 
 1. Vai aparecer um **QR Code** no terminal.
 2. No celular, abra o WhatsApp > **Aparelhos conectados** > **Conectar um aparelho**.
@@ -111,13 +121,13 @@ npm start
 
 ### Opção 2 — por código de pareamento (sem QR)
 
-Se não conseguir escanear o QR no Termux, use o código de 8 dígitos:
+Digite `2` e aperte Enter. Depois digite o número do bot, só dígitos, com DDI + DDD, ex.: `5511999999999`.
+
+Ou pule o menu direto pela linha de comando:
 
 ```bash
 node index.js --codigo 5511999999999
 ```
-
-Troque `5511999999999` pelo número do bot, só dígitos, com DDI + DDD.
 
 1. Vai aparecer um código de 8 dígitos no terminal, ex.: `🔑 SEU CÓDIGO: 1234-5678`
 2. No WhatsApp do número do bot, vá em **Aparelhos conectados > Conectar com número de telefone**.

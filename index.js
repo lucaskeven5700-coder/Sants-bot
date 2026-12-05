@@ -37,6 +37,7 @@ const {
 } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode-terminal');
 const pino = require('pino');
+const readline = require('readline');
 
 const PREFIXO = '!';
 const PASTA_AUTH = 'auth';
@@ -47,7 +48,7 @@ const INICIO = Date.now();
 // Use: node index.js --codigo 5511999999999
 // Ou: NUMERO_BOT=5511999999999 node index.js --codigo
 // O número precisa ter DDI + DDD, só dígitos, ex.: 5511999999999.
-// Sem --codigo, o bot mostra o QR Code como antes.
+// Sem --codigo, o bot mostra o painel e pergunta: 1 = QR, 2 = código.
 // ---------------------------------------------------------------------------
 function obterNumeroPareamento() {
   const args = process.argv.slice(2);
@@ -67,8 +68,117 @@ function obterNumeroPareamento() {
   }
   return String(process.env.NUMERO_BOT || process.env.PAIRING_NUMBER || '').replace(/\D/g, '');
 }
-const NUMERO_PAREAMENTO = obterNumeroPareamento();
-const USAR_CODIGO = NUMERO_PAREAMENTO.length >= 10;
+let NUMERO_PAREAMENTO = obterNumeroPareamento();
+let USAR_CODIGO = NUMERO_PAREAMENTO.length >= 10;
+
+// ---------------------------------------------------------------------------
+// Painel inicial em RGB + menu 1 = QR, 2 = código
+// ---------------------------------------------------------------------------
+const RESET = '\x1b[0m';
+function rgb(texto, r, g, b) {
+  return `\x1b[38;2;${r};${g};${b}m${texto}${RESET}`;
+}
+function mostrarPainel() {
+  console.clear();
+  const borda = rgb('╔══════════════════════════════════════╗', 255, 0, 127);
+  const bordaFim = rgb('╚══════════════════════════════════════╝', 255, 0, 127);
+  const lateral = rgb('║', 255, 0, 127);
+  // SANTS BOT em RGB, letra por letra
+  const titulo =
+    rgb('S', 255, 0, 85) + ' ' +
+    rgb('A', 255, 127, 0) + ' ' +
+    rgb('N', 255, 255, 0) + ' ' +
+    rgb('T', 0, 255, 127) + ' ' +
+    rgb('S', 0, 200, 255) + '   ' +
+    rgb('B', 127, 0, 255) + ' ' +
+    rgb('O', 255, 0, 255) + ' ' +
+    rgb('T', 255, 0, 127);
+  console.log(borda);
+  console.log(`${lateral}                                      ${lateral}`);
+  console.log(`${lateral}        ${titulo}        ${lateral}`);
+  console.log(`${lateral}                                      ${lateral}`);
+  console.log(`${lateral}   ${rgb('👻  Bot de WhatsApp  👻', 255, 255, 255)}           ${lateral}`);
+  console.log(`${lateral}   ${rgb('Nazuna + Hutao  •  !menu', 0, 255, 200)}          ${lateral}`);
+  console.log(`${lateral}                                      ${lateral}`);
+  console.log(bordaFim);
+  console.log('');
+}
+
+// Leitura de linhas com fila.
+// rl.question() perde a segunda resposta quando as duas linhas
+// chegam juntas (pipe / colar no Termux), porque a segunda linha
+// é emitida antes da segunda pergunta ser registrada. Com fila,
+// nenhuma linha se perde: cada 'line' vai para a fila ou para
+// quem já está esperando por ela.
+let INTERFACE_LEITURA = null;
+const FILA_LINHAS = [];
+const FILA_ESPERA = [];
+function obterInterfaceLeitura() {
+  if (!INTERFACE_LEITURA) {
+    INTERFACE_LEITURA = readline.createInterface({ input: process.stdin, output: process.stdout });
+    INTERFACE_LEITURA.on('line', (linha) => {
+      if (FILA_ESPERA.length > 0) FILA_ESPERA.shift()(linha);
+      else FILA_LINHAS.push(linha);
+    });
+  }
+  return INTERFACE_LEITURA;
+}
+function perguntar(texto) {
+  obterInterfaceLeitura();
+  process.stdout.write(texto);
+  if (FILA_LINHAS.length > 0) return Promise.resolve(FILA_LINHAS.shift());
+  return new Promise((resolve) => FILA_ESPERA.push(resolve));
+}
+
+let MODO_ESCOLHIDO = false;
+async function escolherModoConexao(jaRegistrado) {
+  // Só pergunta uma vez por execução. Na reconexão automática, não pergunta de novo.
+  if (MODO_ESCOLHIDO) return;
+  MODO_ESCOLHIDO = true;
+  // Se já veio --codigo na linha de comando, pula o menu.
+  if (USAR_CODIGO) {
+    mostrarPainel();
+    return;
+  }
+  // Se já tem sessão salva, conecta direto sem perguntar.
+  if (jaRegistrado) {
+    mostrarPainel();
+    console.log('✅ Sessão salva encontrada, conectando direto...\n');
+    return;
+  }
+  mostrarPainel();
+  console.log('Como você quer conectar?');
+  console.log(`  ${rgb('[1]', 0, 255, 127)}  QR Code — escanear com o celular`);
+  console.log(`  ${rgb('[2]', 0, 200, 255)}  Código — digitar o número e receber um código de 8 dígitos`);
+  console.log('');
+  let escolha = '';
+  while (escolha !== '1' && escolha !== '2') {
+    escolha = (await perguntar('Digite 1 ou 2: ')).trim();
+    if (escolha !== '1' && escolha !== '2') {
+      console.log('Opção inválida, digite 1 para QR Code ou 2 para código.\n');
+    }
+  }
+  if (escolha === '1') {
+    USAR_CODIGO = false;
+    console.log('\n📱 Você escolheu QR Code. O QR vai aparecer abaixo, escaneie rápido.\n');
+    // Não fecha o readline aqui: fechar com o stdin já no fim faz o
+    // Node sair antes de conectar. O bot roda para sempre mesmo,
+    // e Ctrl+C continua funcionando para parar.
+    return;
+  }
+  // Opção 2: pede o número
+  let numero = '';
+  while (numero.length < 10) {
+    numero = (await perguntar('Digite o número do bot (só dígitos, com DDI + DDD, ex.: 5511999999999): ')).replace(/\D/g, '');
+    if (numero.length < 10) {
+      console.log('Número curto demais. Confira DDI + DDD + número, só dígitos.\n');
+    }
+  }
+  NUMERO_PAREAMENTO = numero;
+  USAR_CODIGO = true;
+  console.log(`\n📱 Você escolheu código. Vou gerar o código para +${NUMERO_PAREAMENTO}...\n`);
+  // Não fecha o readline aqui (ver comentário na opção 1).
+}
 
 // Cooldown do !roll: 30 segundos por pessoa (anti-spam do grupo).
 const COOLDOWN_ROLL_MS = 30 * 1000;
@@ -327,6 +437,8 @@ async function escolherVersaoWhatsApp() {
 
 async function iniciar() {
   const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH);
+  // Painel RGB + menu 1 = QR, 2 = código (pula se já veio --codigo ou se já tem sessão)
+  await escolherModoConexao(state.creds.registered);
   const version = await escolherVersaoWhatsApp();
 
   const sock = makeWASocket({
