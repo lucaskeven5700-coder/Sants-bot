@@ -38,6 +38,7 @@ const {
 const qrcode = require('qrcode-terminal');
 const pino = require('pino');
 const readline = require('readline');
+const fs = require('fs');
 
 const PREFIXO = '!';
 const PASTA_AUTH = 'auth';
@@ -80,8 +81,10 @@ function rgb(texto, r, g, b) {
 }
 function mostrarPainel() {
   console.clear();
-  const borda = rgb('╔══════════════════════════════════════╗', 255, 0, 127);
-  const bordaFim = rgb('╚══════════════════════════════════════╝', 255, 0, 127);
+  // Caixa estreita (28 colunas) para caber na tela do Termux sem quebrar.
+  // Sem emoji e sem a linha Nazuna + Hutao, que quebrava o painel no celular.
+  const borda = rgb('╔════════════════════════════╗', 255, 0, 127);
+  const bordaFim = rgb('╚════════════════════════════╝', 255, 0, 127);
   const lateral = rgb('║', 255, 0, 127);
   // SANTS BOT em RGB, letra por letra
   const titulo =
@@ -94,12 +97,11 @@ function mostrarPainel() {
     rgb('O', 255, 0, 255) + ' ' +
     rgb('T', 255, 0, 127);
   console.log(borda);
-  console.log(`${lateral}                                      ${lateral}`);
-  console.log(`${lateral}        ${titulo}        ${lateral}`);
-  console.log(`${lateral}                                      ${lateral}`);
-  console.log(`${lateral}   ${rgb('👻  Bot de WhatsApp  👻', 255, 255, 255)}           ${lateral}`);
-  console.log(`${lateral}   ${rgb('Nazuna + Hutao  •  !menu', 0, 255, 200)}          ${lateral}`);
-  console.log(`${lateral}                                      ${lateral}`);
+  console.log(`${lateral}                            ${lateral}`);
+  console.log(`${lateral}    ${titulo}    ${lateral}`);
+  console.log(`${lateral}                            ${lateral}`);
+  console.log(`${lateral}      Bot de WhatsApp       ${lateral}`);
+  console.log(`${lateral}                            ${lateral}`);
   console.log(bordaFim);
   console.log('');
 }
@@ -495,9 +497,14 @@ async function iniciar() {
       const deslogado = motivo === DisconnectReason.loggedOut;
       console.log(`\n❌ Conexão fechada (código ${motivo}).`);
       if (deslogado) {
-        console.log('   Você foi desconectado. Apague a pasta "auth" e conecte de novo.');
-        console.log('   Por QR: node index.js');
-        console.log('   Por código: node index.js --codigo 5511999999999');
+        // 401 = sessão inválida / desconectado. A pasta auth ficou suja
+        // depois das tentativas que falharam, e sem apagar ela o erro
+        // se repete toda vez. Apaga sozinho para a próxima tentativa já vir limpa.
+        try { fs.rmSync(PASTA_AUTH, { recursive: true, force: true }); } catch {}
+        console.log('   Você foi desconectado (erro 401).');
+        console.log('   Apaguei a pasta "auth" suja. Rode de novo:');
+        console.log('   npm start');
+        console.log('   Depois escolha 1 para QR ou 2 para código.');
         return;
       }
       // 405 = o WhatsApp recusou a versão do WhatsApp Web que o bot anunciou.
