@@ -66,6 +66,8 @@ termux-wake-lock
 
 ## 6. Rodar e conectar
 
+### Opção 1 — por QR Code
+
 ```bash
 node index.js
 ```
@@ -74,6 +76,20 @@ Vai aparecer um QR Code no terminal.
 
 1. No WhatsApp do número secundário: **Configurações > Aparelhos conectados > Conectar um aparelho**
 2. Escaneie o QR que está no Termux
+3. Quando aparecer `✅ Sants Bot conectado!`, mande `!menu` no WhatsApp
+
+### Opção 2 — por código (sem QR, melhor no Termux)
+
+Se o QR ficar ruim de escanear no celular, use o código de 8 dígitos. Troque o número pelo seu número secundário, só dígitos, com DDI + DDD:
+
+```bash
+node index.js --codigo 5511999999999
+```
+
+Vai aparecer no terminal algo como `🔑 SEU CÓDIGO: 1234-5678`.
+
+1. No WhatsApp do número secundário: **Aparelhos conectados > Conectar com número de telefone**
+2. Digite o código de 8 dígitos
 3. Quando aparecer `✅ Sants Bot conectado!`, mande `!menu` no WhatsApp
 
 Na primeira conexão é criada a pasta `auth/` com a sessão. Não apague e não compartilhe essa pasta.

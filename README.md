@@ -102,10 +102,29 @@ node index.js
 npm start
 ```
 
+### Opção 1 — por QR Code (padrão)
+
 1. Vai aparecer um **QR Code** no terminal.
 2. No celular, abra o WhatsApp > **Aparelhos conectados** > **Conectar um aparelho**.
 3. Escaneie o QR Code.
 4. Quando aparecer `✅ Sants Bot conectado!`, já pode mandar `!menu` no WhatsApp.
+
+### Opção 2 — por código de pareamento (sem QR)
+
+Se não conseguir escanear o QR no Termux, use o código de 8 dígitos:
+
+```bash
+node index.js --codigo 5511999999999
+```
+
+Troque `5511999999999` pelo número do bot, só dígitos, com DDI + DDD.
+
+1. Vai aparecer um código de 8 dígitos no terminal, ex.: `🔑 SEU CÓDIGO: 1234-5678`
+2. No WhatsApp do número do bot, vá em **Aparelhos conectados > Conectar com número de telefone**.
+3. Digite o código de 8 dígitos.
+4. Quando aparecer `✅ Sants Bot conectado!`, já pode mandar `!menu`.
+
+Depois da primeira conexão, a sessão fica salva na pasta `auth/` e o bot conecta direto, sem pedir QR nem código de novo.
 
 Na primeira conexão, o bot cria a pasta `auth/` com a sessão. Não compartilhe essa pasta com ninguém — ela dá acesso à conta do WhatsApp conectada.
 

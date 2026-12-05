@@ -17,6 +17,10 @@
  *   npm install
  *   node index.js
  *   Escaneie o QR Code em WhatsApp > Aparelhos conectados.
+ *   Ou por código de pareamento (sem QR):
+ *   node index.js --codigo 5511999999999
+ *   Depois digite o código de 8 dígitos em
+ *   WhatsApp > Aparelhos conectados > Conectar com número de telefone.
  *
  * Aviso: bots não oficiais violam os Termos do WhatsApp e o número
  * pode ser banido. Use um número secundário, nunca o seu número
@@ -36,6 +40,24 @@ const pino = require('pino');
 const PREFIXO = '!';
 const PASTA_AUTH = 'auth';
 const INICIO = Date.now();
+
+// ---------------------------------------------------------------------------
+// Código de pareamento (sem QR Code) — opcional.
+// Use: node index.js --codigo 5511999999999
+// Ou: NUMERO_BOT=5511999999999 node index.js --codigo
+// O número precisa ter DDI + DDD, só dígitos, ex.: 5511999999999.
+// Sem --codigo, o bot mostra o QR Code como antes.
+// ---------------------------------------------------------------------------
+function obterNumeroPareamento() {
+  const args = process.argv.slice(2);
+  const idx = args.findIndex((a) => a === '--codigo' || a === '--pairing' || a === '--code');
+  let numero = idx >= 0 ? args[idx + 1] : process.env.NUMERO_BOT || process.env.PAIRING_NUMBER || '';
+  if (!numero) return '';
+  numero = String(numero).replace(/\D/g, '');
+  return numero;
+}
+const NUMERO_PAREAMENTO = obterNumeroPareamento();
+const USAR_CODIGO = NUMERO_PAREAMENTO.length >= 10;
 
 // Cooldown do !roll: 30 segundos por pessoa (anti-spam do grupo).
 const COOLDOWN_ROLL_MS = 30 * 1000;
@@ -274,13 +296,36 @@ async function iniciar() {
 
   sock.ev.on('creds.update', saveCreds);
 
+  // Código de pareamento: só pede o código se ainda não estiver registrado.
+  // Se já tiver sessão salva na pasta auth/, conecta direto sem pedir nada.
+  if (USAR_CODIGO && !state.creds.registered) {
+    try {
+      console.log(`\n📱 Pedindo código de pareamento para +${NUMERO_PAREAMENTO}...`);
+      console.log('   Aguarde alguns segundos, o código de 8 dígitos vai aparecer abaixo.\n');
+      const codigo = await sock.requestPairingCode(NUMERO_PAREAMENTO);
+      console.log(`🔑 SEU CÓDIGO: ${codigo}`);
+      console.log('   No WhatsApp, vá em: Aparelhos conectados > Conectar com número de telefone');
+      console.log(`   Digite o código ${codigo} no número +${NUMERO_PAREAMENTO}\n`);
+    } catch (e) {
+      console.log(`\n❌ Não consegui gerar o código: ${e.message}`);
+      console.log('   Confira o número (só dígitos, com DDI + DDD) e tente de novo.');
+      console.log('   Ex.: node index.js --codigo 5511999999999');
+      console.log('   Ou rode sem --codigo para usar o QR Code.\n');
+    }
+  }
+
   sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect, qr } = update;
 
-    if (qr) {
+    if (qr && !USAR_CODIGO) {
       console.log('\n📱 Escaneie o QR Code no WhatsApp:');
-      console.log('   WhatsApp > Aparelhos conectados > Conectar um aparelho\n');
+      console.log('   WhatsApp > Aparelhos conectados > Conectar um aparelho');
+      console.log('   Prefere código? Saia com Ctrl+C e rode: node index.js --codigo 5511999999999\n');
       qrcode.generate(qr, { small: true });
+    }
+
+    if (qr && USAR_CODIGO) {
+      console.log('\n💡 Modo código ativado — ignorando o QR Code. Use o código de 8 dígitos acima.');
     }
 
     if (connection === 'open') {
@@ -293,7 +338,9 @@ async function iniciar() {
       const deslogado = motivo === DisconnectReason.loggedOut;
       console.log(`\n❌ Conexão fechada (código ${motivo}).`);
       if (deslogado) {
-        console.log('   Você foi desconectado. Apague a pasta "auth" e escaneie o QR de novo.');
+        console.log('   Você foi desconectado. Apague a pasta "auth" e conecte de novo.');
+        console.log('   Por QR: node index.js');
+        console.log('   Por código: node index.js --codigo 5511999999999');
         return;
       }
       console.log('   Tentando reconectar em 3 segundos...');
