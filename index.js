@@ -63,6 +63,7 @@ import {
   textoSaidaDona,
   textoChegadaSubdona,
   textoSaidaSubdona,
+  textoDespedida,
   MEDIDORES,
   ACOES,
   RANKS,
@@ -123,6 +124,7 @@ function configGrupo(chatId) {
   const padroes = {
     antilink: false, antipay: false, antifantasma: false,
     antipalavrao: false, autofigu: false, welcome: false,
+    despedida: false,
     antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
     soDono: false,
     mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
@@ -1352,7 +1354,7 @@ async function iniciar() {
   // -------------------------------------------------------------------------
   // Entrada/saída de membros: boas-vindas (!welcome) e expulsão de
   // quem está na blacklist do grupo ao entrar.
-  sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
+  sock.ev.on('group-participants.update', async ({ id, participants, action, author }) => {
     const cfg = configGrupo(id);
     try {
       if (action === 'add') {
@@ -1389,12 +1391,17 @@ async function iniciar() {
         }
       } else if (action === 'remove') {
         // Despedida quando o dono ou uma subdona sai do grupo.
+        // Membro comum: despedida genérica (!despedida), só quando a
+        // pessoa saiu por conta própria — se foi expulsa, a mensagem
+        // do kick já cobre a saída (author = quem removeu).
         for (const p of participants) {
           const tipo = await motivoProtegido(sock, p);
           if (tipo === 'dono') {
             await sock.sendMessage(id, { text: textoSaidaDona(p), mentions: [p] });
           } else if (tipo === 'subdona') {
             await sock.sendMessage(id, { text: textoSaidaSubdona(p), mentions: [p] });
+          } else if (cfg.despedida && (!author || author === p)) {
+            await sock.sendMessage(id, { text: textoDespedida(p), mentions: [p] });
           }
         }
       }
@@ -2474,6 +2481,11 @@ async function iniciar() {
         await toggleGrupo('welcome', 'Boas-vindas', 'welcome');
         return;
       }
+      if (comando === 'despedida' || comando === 'saida' || comando === 'bye') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('despedida', 'Despedida (saiu do grupo)', 'despedida');
+        return;
+      }
       if (comando === 'views') {
         if (!(await exigeAdminGrupo())) return;
         await toggleGrupo('antiviewonce', 'Anti view-once', 'views');
@@ -2511,6 +2523,7 @@ async function iniciar() {
             `👁️ Anti view-once: ${sim(g.antiviewonce)}\n` +
             `🖼️ Autofigu: ${sim(g.autofigu)}\n` +
             `👋 Boas-vindas: ${sim(g.welcome)}\n` +
+            `👋 Despedida: ${sim(g.despedida)}\n` +
             `🎲 Brincadeiras: ${sim(g.brincadeiras)}\n` +
             `👑 Modo só dono: ${sim(g.soDono)}\n` +
             `⏱️ Cooldown: ${g.cooldownSeg}s\n` +

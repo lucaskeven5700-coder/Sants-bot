@@ -90,6 +90,9 @@ export function textoMenuAdm(dono, prefixo = '!') {
       '┃ ⌁ !welcome on/off',
       '┃   ↳ Boas-vindas quando alguém entra no grupo',
       '┃',
+      '┃ ⌁ !despedida on/off',
+      '┃   ↳ Despedida quando alguém sai do grupo',
+      '┃',
       '┃ ⌁ !cooldown <segundos>',
       '┃   ↳ Intervalo entre comandos por pessoa (0 = sem limite)',
       '┃',
@@ -267,6 +270,11 @@ export function textoChegadaSubdona(jid) {
 }
 export function textoSaidaSubdona(jid) {
   return `🤝 A subdona @${String(jid).split('@')[0]} saiu do grupo... até mais! 👻`;
+}
+
+// Despedida comum (!despedida): quando um membro qualquer sai do grupo.
+export function textoDespedida(jid) {
+  return `👋 @${String(jid).split('@')[0]} saiu do grupo... até mais! 👻`;
 }
 
 // ---------------------------------------------------------------------------

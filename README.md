@@ -98,6 +98,7 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 | `!xingamentos on/off` | Apaga mensagem com palavrão |
 | `!views on/off` | Anti view-once: revela foto/vídeo de visualização única |
 | `!welcome on/off` | Boas-vindas quando alguém entra no grupo |
+| `!despedida on/off` | Despedida quando alguém sai do grupo (só quando sai por conta própria; expulsão já tem a mensagem do kick) |
 | `!autofigu on/off` | Converte imagem enviada em figurinha sozinho |
 | `!brincadeiras on/off` | Liga/desliga os jogos e brincadeiras no grupo |
 | `!cooldown <segundos>` | Intervalo entre comandos por pessoa (0 = sem limite) |
