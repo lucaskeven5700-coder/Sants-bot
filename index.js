@@ -82,7 +82,7 @@ function carregarConfig() {
   // grupos: configurações por grupo (antis, mutes, blacklist,
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
-  const padrao = { dono: null, subdonos: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [] };
+  const padrao = { dono: null, donoLid: null, subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [] };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -92,7 +92,9 @@ function carregarConfig() {
       const salvo = JSON.parse(fs.readFileSync(CAMINHO_CONFIG, 'utf8'));
       return {
         dono: salvo.dono || padrao.dono,
+        donoLid: typeof salvo.donoLid === 'string' ? salvo.donoLid : null,
         subdonos: Array.isArray(salvo.subdonos) ? salvo.subdonos : [],
+        subdonosLid: Array.isArray(salvo.subdonosLid) ? salvo.subdonosLid : [],
         prefixo: typeof salvo.prefixo === 'string' && salvo.prefixo ? salvo.prefixo : '!',
         figBanHash: typeof salvo.figBanHash === 'string' ? salvo.figBanHash : null,
         grupos: salvo.grupos && typeof salvo.grupos === 'object' ? salvo.grupos : {},
@@ -208,8 +210,8 @@ async function pnDeJid(sock, jid) {
 // coloca na blacklist: o dono e as subdonas (vale LID e PN).
 async function motivoProtegido(sock, userId) {
   if (!userId) return null;
-  if (ehDono(userId)) return 'dono';
-  if (ehSubdono(userId)) return 'subdona';
+  if (ehDono(userId) || userId === CONFIG.donoLid) return 'dono';
+  if (ehSubdono(userId) || (CONFIG.subdonosLid || []).includes(userId)) return 'subdona';
   const pn = await pnDeJid(sock, userId);
   if (!pn) return null;
   if (ehDono(pn)) return 'dono';
@@ -1415,6 +1417,19 @@ async function iniciar() {
     const souDono = ehDono(remetente) || (remetenteAlt ? ehDono(remetenteAlt) : false);
     const souDonoOuSub =
       souDono || ehSubdono(remetente) || (remetenteAlt ? ehSubdono(remetenteAlt) : false);
+    // Aprende o LID do dono/subdona: quando ele manda mensagem, o
+    // remetente vem como LID e o número no campo alternativo. Guardar
+    // o LID permite reconhecer o dono quando ele entra/sai de um grupo
+    // (o evento de entrar/sair só traz o LID, sem o número).
+    if (remetente.endsWith('@lid')) {
+      if (souDono && CONFIG.donoLid !== remetente) {
+        CONFIG.donoLid = remetente;
+        salvarConfig();
+      } else if (!souDono && remetenteAlt && ehSubdono(remetenteAlt) && !(CONFIG.subdonosLid || []).includes(remetente)) {
+        CONFIG.subdonosLid.push(remetente);
+        salvarConfig();
+      }
+    }
 
     // ------------------------------------------------------------------
     // Proteção do grupo (antes dos comandos): mutes, blacklist, anti-link,
