@@ -1034,6 +1034,8 @@ const GIF_ACAO = {
   piscada: 'wink', cutucar: 'poke', comer: 'feed', voadora: 'kick',
   tomate: 'yeet', aplaudir: 'clap', matar: 'shoot', rasteira: 'kick',
   puxarorelha: 'bonk', ovo: 'yeet', foda: 'kabedon',
+  // Medidor !puta também vai com GIF (piscadinha, sem ser explícito).
+  puta: 'wink',
 };
 
 // Cache de GIFs convertidos: 3 por categoria, em disco (gifs-cache/).
@@ -2715,10 +2717,18 @@ async function iniciar() {
         }
         const alvoMedidor = extrairAlvo(msg, partes) || remetente;
         const pctMedidor = Math.floor(Math.random() * 101);
-        await responder(
-          `📊 *Medidor ${MEDIDORES[comando]}:* @${alvoMedidor.split('@')[0]} — *${pctMedidor}%*`,
-          { mentions: [alvoMedidor] },
-        );
+        const textoMedidor = `📊 *Medidor ${MEDIDORES[comando]}:* @${alvoMedidor.split('@')[0]} — *${pctMedidor}%*`;
+        // O medidor !puta vai com GIF de piscadinha junto.
+        if (comando === 'puta') {
+          const gif = await buscarGifAcao(comando);
+          if (gif) {
+            try {
+              await sock.sendMessage(chatId, { video: gif.video, gifPlayback: true, jpegThumbnail: gif.thumb || undefined, caption: textoMedidor, mentions: [alvoMedidor] }, { quoted: msg });
+              return;
+            } catch {}
+          }
+        }
+        await responder(textoMedidor, { mentions: [alvoMedidor] });
         return;
       }
 
