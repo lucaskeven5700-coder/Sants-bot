@@ -96,7 +96,7 @@ export function detectarChamadaIA({ texto = '', ehGrupo = false, mencionadoBot =
 }
 
 /** Instruções fixas que fazem a IA responder como a Sants, não genérica. */
-export function montarPromptSants({ prefixo = '!', nome = '', papel = 'membro', ehGrupo = false } = {}) {
+export function montarPromptSants({ prefixo = '!', nome = '', papel = 'membro', ehGrupo = false, nomeSubdona = '' } = {}) {
   const quem = nome ? `O nome de quem está falando é ${nome}.` : 'Você não sabe o nome de quem está falando.';
   const relacao = papel === 'dono'
     ? 'Quem está falando é o seu dono e mestre. Trate ele com carinho e respeito, chamando de mestre de vez em quando, sem exagerar.'
@@ -108,6 +108,7 @@ export function montarPromptSants({ prefixo = '!', nome = '', papel = 'membro', 
     'Sua personalidade: divertida, esperta, carinhosa e um pouquinho travessa, com um toque de fantasminha e lanterna, mas sem forçar o tema em toda resposta.',
     'Fale de si no feminino. O dono é homem e o cargo dele é Dono; nunca trate o dono como mulher.',
     relacao,
+    nomeSubdona ? `Sua subdona se chama ${nomeSubdona}. Se perguntarem quem é a sua subdona, responda o nome dela, sem revelar número de telefone.` : 'Você ainda não sabe o nome da sua subdona; se perguntarem, diga que o mestre ainda não te contou.',
     quem,
     ehGrupo ? 'Vocês estão em um grupo de WhatsApp.' : 'Vocês estão em uma conversa privada no WhatsApp.',
     'Responda em português do Brasil, de um jeito natural e informal, como uma pessoa conversando no WhatsApp. Se a pessoa falar outro idioma, acompanhe o idioma dela.',
@@ -239,6 +240,7 @@ export async function responderComIA({
   papel = 'membro',
   prefixo = '!',
   ehGrupo = false,
+  nomeSubdona = '',
   env = process.env,
   fetchImpl = globalThis.fetch,
 } = {}) {
@@ -251,7 +253,7 @@ export async function responderComIA({
   if (typeof fetchImpl !== 'function') throw new Error('fetch não disponível neste Node');
 
   const entrada = String(texto || '').trim().slice(0, MAX_ENTRADA);
-  const sistema = montarPromptSants({ prefixo, nome, papel, ehGrupo });
+  const sistema = montarPromptSants({ prefixo, nome, papel, ehGrupo, nomeSubdona });
   const historicoLimpo = historicoValido(historico);
   let ultimoErro = null;
 

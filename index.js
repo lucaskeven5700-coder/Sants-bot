@@ -126,7 +126,7 @@ function carregarConfig() {
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
   // aluguelObrigatorio: quando ligado, grupo só funciona com aluguel ativo.
-  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [], pvSoDono: false, autoVisualizar: false };
+  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [], pvSoDono: false, autoVisualizar: false, nomeSubdona: '' };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -148,6 +148,7 @@ function carregarConfig() {
         lembretes: Array.isArray(salvo.lembretes) ? salvo.lembretes : [],
         pvSoDono: salvo.pvSoDono === true,
         autoVisualizar: salvo.autoVisualizar === true,
+        nomeSubdona: typeof salvo.nomeSubdona === 'string' ? salvo.nomeSubdona : '',
       };
     }
   } catch {}
@@ -879,6 +880,7 @@ async function conversarComIA({ sock, msg, chatId, remetente, textoUsuario, nome
       papel,
       prefixo: PREFIXO,
       ehGrupo: ehGrupoMsg,
+      nomeSubdona: CONFIG.nomeSubdona || '',
     });
     await sock.sendMessage(chatId, { text: resposta.texto }, { quoted: msg });
     historicoIA.set(chave, {
@@ -4607,6 +4609,26 @@ async function iniciar() {
         } catch {
           await responder('⚠️ Não consegui gerar o backup.');
         }
+        return;
+      }
+
+      // !setnomesubdona <nome> — ensina à Sants o nome da subdona,
+      // para ela responder quem é a subdona quando perguntarem.
+      if (comando === 'setnomesubdona' || comando === 'nomesubdona') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode definir o nome da subdona.');
+          return;
+        }
+        const nomeNovoSub = args.join(' ').trim().slice(0, 40);
+        if (!nomeNovoSub) {
+          await responder(CONFIG.nomeSubdona
+            ? `👑 Minha subdona se chama ${CONFIG.nomeSubdona}. Para trocar: !setnomesubdona <nome>`
+            : '👑 Ainda não sei o nome da subdona. Ensina com: !setnomesubdona <nome>');
+          return;
+        }
+        CONFIG.nomeSubdona = nomeNovoSub;
+        salvarConfig();
+        await responder(`👑 Aprendi! Minha subdona se chama ${nomeNovoSub}.`);
         return;
       }
 
