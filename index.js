@@ -216,7 +216,7 @@ function configGrupo(chatId) {
     antipalavrao: false, autofigu: false, welcome: false,
     despedida: false, ia: true,
     antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
-    soDono: false, aluguel: null,
+    soDono: false, soAdm: false, aluguel: null,
     antidelete: false, antispam: false, antitrava: false, antiroubo: false,
     autorespostas: {}, welcomeTexto: null, despedidaTexto: null,
     mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
@@ -2131,6 +2131,19 @@ async function iniciar() {
       }).catch(() => {});
       return;
     }
+    // Modo só adm (!soadm on): no grupo, só admins (e dono/subdona)
+    // usam os comandos do bot. Proteções automáticas continuam.
+    if (ehGrupoMsg && configGrupo(chatId).soAdm && !souDonoOuSub && (interpretado || stickerMsg)
+      && interpretado?.comando !== 'soadm') {
+      const participantesSoAdm = await participantesDoGrupo(sock, chatId).catch(() => []);
+      if (!ehAdmin(participantesSoAdm, remetente) && !(remetenteAlt && ehAdmin(participantesSoAdm, remetenteAlt))) {
+        await sock.sendMessage(chatId, {
+          text: `🛡️ @${remetente.split('@')[0]} o bot está no modo só adm neste grupo. Só admins podem usar.`,
+          mentions: [remetente],
+        }).catch(() => {});
+        return;
+      }
+    }
     if (stickerMsg) {
       const hashFigBan = await obterHashFigBan();
       if (hashFigBan && ehFigBan(stickerMsg, hashFigBan)) {
@@ -2238,7 +2251,12 @@ async function iniciar() {
       const respondeuBot = !!ctx?.participant && idsBot.some((id) => mesmoJid(ctx.participant, id));
       const chamada = detectarChamadaIA({ texto, ehGrupo: ehGrupoMsg, mencionadoBot, respondeuBot });
       const iaLigada = !ehGrupoMsg || configGrupo(chatId).ia !== false;
-      const respeitaModoDono = !(ehGrupoMsg && configGrupo(chatId).soDono && !souDono);
+      let respeitaModoDono = !(ehGrupoMsg && configGrupo(chatId).soDono && !souDono);
+      if (respeitaModoDono && ehGrupoMsg && configGrupo(chatId).soAdm && !souDonoOuSub) {
+        const participantesIA = await participantesDoGrupo(sock, chatId).catch(() => []);
+        respeitaModoDono = ehAdmin(participantesIA, remetente)
+          || !!(remetenteAlt && ehAdmin(participantesIA, remetenteAlt));
+      }
       if (chamada.chamar && iaLigada && respeitaModoDono) {
         const citada = textoDaMensagemCitada(msg);
         const textoParaIA = citada && !respondeuBot
@@ -4394,6 +4412,7 @@ async function iniciar() {
             `👻 Conversa com IA: ${sim(g.ia !== false)}\n` +
             `🏠 Aluguel: ${CONFIG.aluguelObrigatorio ? textoStatusAluguel(g.aluguel, { obrigatorio: true, prefixo: PREFIXO }).split('\n')[0] : 'modo desligado'}\n` +
             `👑 Modo só dono: ${sim(g.soDono)}\n` +
+            `🛡️ Modo só adm: ${sim(g.soAdm)}\n` +
             `⏱️ Cooldown: ${g.cooldownSeg}s\n` +
             `🔇 Silenciados: ${g.mutes.length}\n` +
             `🚫 Blacklist: ${g.blacklist.length}`,
@@ -4760,6 +4779,33 @@ async function iniciar() {
           await responder('👑 Modo só dono desativado neste grupo. Todo mundo pode usar o bot de novo.');
         } else {
           await responder(`👑 Modo só dono: ${g.soDono ? 'ativado' : 'desativado'}.\nUse: !mododono on/off`);
+        }
+        return;
+      }
+
+      // !soadm on/off — no grupo, só admins usam o bot.
+      if (comando === 'soadm' || comando === 'modoadm') {
+        if (!ehGrupo(chatId)) {
+          await responder('🛡️ O modo só adm só faz sentido em grupo.');
+          return;
+        }
+        const participantesSoadm = await participantesDoGrupo(sock, chatId).catch(() => []);
+        if (!ehAdminOuDono(participantesSoadm)) {
+          await responder('🛡️ Só admins (ou o dono/subdona) podem ligar o modo só adm.');
+          return;
+        }
+        const v = (args[0] || '').toLowerCase();
+        const g = configGrupo(chatId);
+        if (['on', '1', 'ligar', 'ativar'].includes(v)) {
+          g.soAdm = true;
+          salvarConfig();
+          await responder('🛡️ Modo só adm ativado neste grupo. Só admins podem usar o bot agora.');
+        } else if (['off', '0', 'desligar', 'desativar'].includes(v)) {
+          g.soAdm = false;
+          salvarConfig();
+          await responder('🛡️ Modo só adm desativado neste grupo. Todo mundo pode usar o bot de novo.');
+        } else {
+          await responder(`🛡️ Modo só adm: ${g.soAdm ? 'ativado' : 'desativado'}.\nUse: !soadm on/off`);
         }
         return;
       }
