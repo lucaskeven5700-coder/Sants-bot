@@ -62,7 +62,7 @@ export function textoMenu(dono, prefixo = '!') {
       '┃   ↳ Responde pong + tempo online',
       '┃',
       '┃ ⌁ !figurinha',
-      '┃   ↳ Responda uma imagem com este comando',
+      '┃   ↳ Responda uma imagem ou vídeo (até 10s)',
       '┃',
       '┃ ⌁ !play <música>',
       '┃   ↳ Baixa o áudio do YouTube',

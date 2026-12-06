@@ -55,7 +55,7 @@ Exemplo:
 
 | Comando | O que faz |
 | --- | --- |
-| `!figurinha` | Responda uma imagem com este comando para virar figurinha |
+| `!figurinha` | Responda uma imagem ou um vídeo (até 10 segundos) para virar figurinha (vídeo vira figurinha animada) |
 | `!sticker` | Mesmo que `!figurinha` |
 | `!todos [mensagem]` | Marca todo mundo do grupo (só admins) |
 | `!tagall` | Mesmo que `!todos` |

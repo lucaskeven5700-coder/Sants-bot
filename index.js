@@ -679,6 +679,40 @@ async function converterParaSticker(buffer) {
   return null;
 }
 
+/**
+ * Converte um buffer de vídeo (até 10 segundos) para webp animado
+ * 512x512 (figurinha animada). Usa ffmpeg com tentativas de qualidade
+ * decrescente para tentar ficar abaixo de 500 KB, limite do WhatsApp
+ * para figurinhas animadas. Devolve null se o ffmpeg falhar.
+ */
+async function converterVideoParaSticker(buffer) {
+  const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const tmpIn = path.join(__dirname, `.sticker-video-${sufixo}.mp4`);
+  const tmpOut = path.join(__dirname, `.sticker-video-${sufixo}.webp`);
+  fs.writeFileSync(tmpIn, buffer);
+  try {
+    for (const [fps, qualidade] of [[15, 75], [12, 60], [10, 50]]) {
+      try {
+        await execFileAsync('ffmpeg', [
+          '-y', '-i', tmpIn, '-t', '10',
+          '-vf', `scale=512:512:force_original_aspect_ratio=decrease,fps=${fps},pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0`,
+          '-loop', '0', '-c:v', 'libwebp', '-lossless', '0',
+          '-q:v', String(qualidade), '-preset', 'default',
+          '-an', '-vsync', '0', tmpOut,
+        ]);
+        const out = fs.readFileSync(tmpOut);
+        if (out.length <= 500 * 1024) return out;
+      } catch {}
+    }
+    // Nenhuma tentativa ficou abaixo de 500 KB: devolve a última
+    // mesmo assim (o WhatsApp pode aceitar; melhor que nada).
+    try { return fs.readFileSync(tmpOut); } catch { return null; }
+  } finally {
+    try { fs.unlinkSync(tmpIn); } catch {}
+    try { fs.unlinkSync(tmpOut); } catch {}
+  }
+}
+
 /** Extrai o alvo de um comando de moderação: @mencionado ou mensagem citada. */
 function extrairAlvo(msg, partes) {
   const m = msg.message || {};
@@ -1189,27 +1223,44 @@ async function iniciar() {
         return;
       }
 
-      // !sticker / !figurinha — responda uma imagem com o comando.
+      // !sticker / !figurinha — responda uma imagem ou um vídeo
+      // (até 10 segundos) com o comando. Vídeo vira figurinha animada.
       if (comando === 'sticker' || comando === 'figurinha') {
         const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
         const imagemCitada = citada?.imageMessage;
+        const videoCitada = citada?.videoMessage;
         const imagemDireta = msg.message?.imageMessage;
+        const videoDireto = msg.message?.videoMessage;
 
-        if (!imagemCitada && !imagemDireta) {
-          await responder('🖼️ Para criar uma figurinha, responda uma imagem com !figurinha.');
+        if (!imagemCitada && !videoCitada && !imagemDireta && !videoDireto) {
+          await responder('🖼️ Para criar uma figurinha, responda uma imagem ou um vídeo (até 10 segundos) com !figurinha.');
           return;
         }
 
-        // Baixa a imagem citada (ou a enviada junto com o comando).
-        const mensagemImagem = imagemCitada
+        const ehVideo = !!(videoCitada || videoDireto);
+        if (ehVideo) {
+          // O WhatsApp só aceita figurinha animada de vídeo curto.
+          const segundos = videoCitada?.seconds ?? videoDireto?.seconds;
+          if (segundos && segundos > 10) {
+            await responder(`⏱️ O vídeo tem ${segundos} segundos — o máximo para figurinha animada é 10 segundos. Manda um vídeo mais curto.`);
+            return;
+          }
+        }
+
+        // Baixa a mídia citada (ou a enviada junto com o comando).
+        const mensagemMidia = imagemCitada || videoCitada
           ? { key: msg.key, message: citada }
           : msg;
-        const buffer = await downloadMediaMessage(mensagemImagem, 'buffer', {});
+        const buffer = await downloadMediaMessage(mensagemMidia, 'buffer', {});
 
         // O Baileys espera figurinha em webp — JPEG direto não vira sticker.
-        const webp = await converterParaSticker(buffer);
+        const webp = ehVideo
+          ? await converterVideoParaSticker(buffer)
+          : await converterParaSticker(buffer);
         if (!webp) {
-          await responder('⚠️ Não consegui criar a figurinha. Confira se a imagem é válida ou rode `npm install sharp` no Termux e tente de novo.');
+          await responder(ehVideo
+            ? '⚠️ Não consegui criar a figurinha animada. Confira se o vídeo é válido (mp4, até 10s) e se o ffmpeg está instalado no Termux.'
+            : '⚠️ Não consegui criar a figurinha. Confira se a imagem é válida ou rode `npm install sharp` no Termux e tente de novo.');
           return;
         }
         await sock.sendMessage(chatId, { sticker: webp }, { quoted: msg });
