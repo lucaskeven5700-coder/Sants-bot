@@ -163,6 +163,13 @@ Atenção à privacidade: as mensagens que chamam a IA são enviadas ao provedor
 | `!setfigban` | Troca a figurinha de banir: responda uma figurinha com ele (dono e subdonas) |
 | `!delfigban` | Remove a figurinha personalizada e volta a fig BANIDO! original (dono e subdonas) |
 | `!mododono on/off` | No grupo, só o dono usa os comandos (só o dono) |
+| `!aluguelmodo on/off` | Liga/desliga a exigência de aluguel nos grupos (só o dono) |
+| `!alugar <dias>` | Ativa o aluguel do grupo por dias (só o dono; no privado, `!alugar <dias> <id do grupo>`) |
+| `!renovar <dias>` | Soma dias ao aluguel que ainda resta (só o dono) |
+| `!aluguel` | Mostra status, tempo restante e vencimento do aluguel do grupo |
+| `!cancelaraluguel` | Cancela o aluguel do grupo (só o dono) |
+| `!grupolivre` | Deixa o grupo vitalício, sem vencimento (só o dono) |
+| `!listaaluguel` | Lista grupos com aluguel/vitalícios (só o dono) |
 | `!bangp` | Bane o grupo de usar o bot (só o dono) |
 | `!desbangp <id do grupo>` | Desbane o grupo — rode no privado com o bot (só o dono) |
 | `!listabangp` | Lista os grupos banidos (só o dono) |
@@ -177,6 +184,17 @@ DONO_BOT=5511999999999 npm start
 ```
 
 (trocando pelo seu número, só dígitos com DDI + DDD). Sem isso, a primeira pessoa a mandar `!setdono` no **privado** com o bot vira dono — por isso faça isso rápido assim que ligar o bot, e nunca no grupo.
+
+### 🏠 Aluguel manual por dias
+
+Para alugar a Sants para outros grupos, o pagamento é manual (você recebe fora do bot) e o dono ativa os dias:
+
+1. Nos seus grupos, use `!grupolivre` para eles nunca vencerem.
+2. Ligue a exigência com `!aluguelmodo on`.
+3. No grupo do cliente, use `!alugar 30` (ou no privado: `!alugar 30 <id do grupo>`).
+4. Para renovar somando ao tempo restante, use `!renovar 30`.
+
+Com o modo ligado, grupo sem aluguel ativo ou vencido não usa comandos, IA nem proteções; só `!aluguel` e `!dono` continuam liberados para a pessoa saber o status e falar com o dono. O dono e as subdonas sempre passam. A Sants avisa 3 dias antes de vencer e quando vence. O modo começa desligado para não travar grupos antigos de surpresa.
 
 ### ⚡ Sem prefixo (só digitar, sem `!`)
 

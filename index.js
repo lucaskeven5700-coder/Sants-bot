@@ -85,6 +85,15 @@ import {
   nomeProvedorIA,
   responderComIA,
 } from './ia.js';
+import {
+  adicionarDiasAluguel,
+  aluguelAtivo,
+  formatarDataAluguel,
+  formatarRestanteAluguel,
+  podeUsarGrupo,
+  statusAluguel,
+  textoStatusAluguel,
+} from './aluguel.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Chave da IA só no aparelho: .env local (não vai para o GitHub).
 carregarArquivoEnvIA(path.join(__dirname, '.env'));
@@ -96,7 +105,8 @@ function carregarConfig() {
   // grupos: configurações por grupo (antis, mutes, blacklist,
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
-  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [] };
+  // aluguelObrigatorio: quando ligado, grupo só funciona com aluguel ativo.
+  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -114,6 +124,7 @@ function carregarConfig() {
         figBanHash: typeof salvo.figBanHash === 'string' ? salvo.figBanHash : null,
         grupos: salvo.grupos && typeof salvo.grupos === 'object' ? salvo.grupos : {},
         gruposBanidos: Array.isArray(salvo.gruposBanidos) ? salvo.gruposBanidos : [],
+        aluguelObrigatorio: salvo.aluguelObrigatorio === true,
       };
     }
   } catch {}
@@ -140,7 +151,7 @@ function configGrupo(chatId) {
     antipalavrao: false, autofigu: false, welcome: false,
     despedida: false, ia: true,
     antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
-    soDono: false,
+    soDono: false, aluguel: null,
     mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
     atividade: {}, fecharEm: null, abrirEm: null,
   };
@@ -210,6 +221,39 @@ function ehSubdono(userId) {
 }
 function ehDonoOuSub(userId) {
   return ehDono(userId) || ehSubdono(userId);
+}
+
+// Avisos de aluguel: 3 dias antes de vencer e quando vence. Roda ao
+// conectar e de hora em hora; as marcas no config evitam aviso repetido.
+let timerAvisosAluguel = null;
+async function verificarAvisosAluguel(sock) {
+  if (!CONFIG.aluguelObrigatorio) return;
+  let mudou = false;
+  for (const [gid, cfg] of Object.entries(CONFIG.grupos || {})) {
+    if (!cfg?.aluguel || cfg.aluguel.vitalicio) continue;
+    const status = statusAluguel(cfg.aluguel);
+    try {
+      if (status.estado === 'ativo' && status.restanteMs <= 3 * 24 * 60 * 60 * 1000 && !cfg.aluguel.avisado3Dias) {
+        await sock.sendMessage(gid, {
+          text: `⏳ O aluguel da Sants neste grupo vence em ${formatarRestanteAluguel(status.restanteMs)} (${formatarDataAluguel(status.expiraEm)}). Para renovar, fale com o dono. Veja quem é com ${PREFIXO}dono.`,
+        });
+        cfg.aluguel.avisado3Dias = true;
+        mudou = true;
+      } else if (status.estado === 'vencido' && !cfg.aluguel.avisadoVencido) {
+        await sock.sendMessage(gid, {
+          text: `⏰ O aluguel da Sants neste grupo venceu. Para renovar, fale com o dono. Veja quem é com ${PREFIXO}dono.`,
+        });
+        cfg.aluguel.avisadoVencido = true;
+        mudou = true;
+      }
+    } catch {}
+  }
+  if (mudou) salvarConfig();
+}
+function agendarAvisosAluguel(sock) {
+  if (timerAvisosAluguel) clearInterval(timerAvisosAluguel);
+  verificarAvisosAluguel(sock).catch(() => {});
+  timerAvisosAluguel = setInterval(() => verificarAvisosAluguel(sock).catch(() => {}), 60 * 60 * 1000);
 }
 
 // Resolve um JID (LID ou PN) para o número de telefone, quando o
@@ -635,6 +679,8 @@ const ultimoAvisoCooldown = new Map();
 const historicoIA = new Map();
 const ultimoUsoIA = new Map();
 const ultimoAvisoIASemChave = new Map();
+// Aviso de grupo sem aluguel: no máximo 1 por minuto em cada grupo.
+const ultimoAvisoAluguelGrupo = new Map();
 
 // Coleção de waifus persistida em arquivo (não vai para o GitHub).
 const ARQUIVO_WAIFUS = path.join(__dirname, 'waifus.json');
@@ -1474,6 +1520,7 @@ async function iniciar() {
       console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !menuadm, !brincadeiras, !menudono, !ping, !figurinha, !roll, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover, !play, !fechargp, !abrirgp   |   Sem prefixo: D, S, take, ban, play, fechar gp, abrir gp`);
       // Reativa as programações de fechar/abrir (!tempo-pg) salvas.
       agendarTempoPg(sock);
+      agendarAvisosAluguel(sock);
     }
 
     if (connection === 'close') {
@@ -1523,6 +1570,16 @@ async function iniciar() {
     const cfg = configGrupo(id);
     try {
       if (action === 'add') {
+        // Se a própria Sants acabou de entrar e o aluguel é obrigatório,
+        // avisa que o grupo precisa de aluguel ativo para ela funcionar.
+        const idsBot = [sock.user?.id, sock.user?.lid].filter(Boolean);
+        const botEntrou = participants.some((p) =>
+          jidsDoParticipante(p).some((jid) => idsBot.some((id) => mesmoJid(jid, id))));
+        if (botEntrou && CONFIG.aluguelObrigatorio && !aluguelAtivo(cfg.aluguel)) {
+          await sock.sendMessage(id, {
+            text: `👻 Oi! Eu sou a Sants. Neste grupo eu funciono com aluguel ativo. Para ativar ou renovar, fale com o dono. Veja quem é com ${PREFIXO}dono e o status com ${PREFIXO}aluguel.`,
+          }).catch(() => {});
+        }
         // O dono/subdona nunca é expulso por blacklist.
         const paraRemover = [];
         for (const p of participants) {
@@ -1556,7 +1613,8 @@ async function iniciar() {
             const jid = jidDoParticipante(p);
             if (!jid) continue;
             const naBlacklist = jidsDoParticipante(p).some((j) => cfg.blacklist.includes(j));
-            if (!naBlacklist && !protegidos.has(jid)) novos.push(jid);
+            const ehBot = jidsDoParticipante(p).some((j) => idsBot.some((id) => mesmoJid(j, id)));
+            if (!naBlacklist && !protegidos.has(jid) && !ehBot) novos.push(jid);
           }
           if (novos.length > 0) {
             await sock.sendMessage(id, {
@@ -1634,6 +1692,43 @@ async function iniciar() {
     // Só vale em grupo; admins e dono/subdona são isentos das exclusões.
     // ------------------------------------------------------------------
     const ehGrupoMsg = ehGrupo(chatId);
+    const texto = extrairTexto(msg);
+    // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
+    // Texto normal de conversa devolve null e o bot ignora em silêncio.
+    const interpretado = interpretarComando(texto);
+
+    // Aluguel manual: com o modo ligado, grupo sem aluguel ativo não usa
+    // comandos, IA nem proteções. Dono/subdona sempre passam, para poder
+    // ativar de dentro do grupo. Conversa normal fica em silêncio; o aviso
+    // só sai quando tentam usar a Sants, no máximo 1x por minuto.
+    if (ehGrupoMsg && !podeUsarGrupo({
+      obrigatorio: CONFIG.aluguelObrigatorio,
+      aluguel: configGrupo(chatId).aluguel,
+      souDonoOuSub,
+      comando: interpretado?.comando || null,
+    })) {
+      const ctxAluguel = contextoDaMensagem(msg);
+      const idsBotAluguel = [sock.user?.id, sock.user?.lid].filter(Boolean);
+      const chamouIA = !!texto && detectarChamadaIA({
+        texto,
+        ehGrupo: true,
+        mencionadoBot: (ctxAluguel?.mentionedJid || []).some((jid) => idsBotAluguel.some((id) => mesmoJid(jid, id))),
+        respondeuBot: !!ctxAluguel?.participant && idsBotAluguel.some((id) => mesmoJid(ctxAluguel.participant, id)),
+      }).chamar;
+      const tentouUsar = !!interpretado || !!msg.message?.stickerMessage || chamouIA;
+      const agoraAluguel = Date.now();
+      if (tentouUsar && agoraAluguel - (ultimoAvisoAluguelGrupo.get(chatId) || 0) > 60000) {
+        ultimoAvisoAluguelGrupo.set(chatId, agoraAluguel);
+        await sock.sendMessage(chatId, {
+          text: textoStatusAluguel(configGrupo(chatId).aluguel, {
+            obrigatorio: true,
+            prefixo: PREFIXO,
+          }),
+        }, { quoted: msg }).catch(() => {});
+      }
+      return;
+    }
+
     const apagarAtual = async () => {
       try {
         await sock.sendMessage(chatId, {
@@ -1728,10 +1823,6 @@ async function iniciar() {
         }
       }
     }
-    const texto = extrairTexto(msg);
-    // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
-    // Texto normal de conversa devolve null e o bot ignora em silêncio.
-    const interpretado = interpretarComando(texto);
     // Cooldown do grupo (!cooldown): intervalo mínimo entre comandos
     // da mesma pessoa. O aviso de espera sai no máximo 1x a cada 5s.
     if (interpretado && ehGrupoMsg) {
@@ -2788,6 +2879,7 @@ async function iniciar() {
             `👋 Despedida: ${sim(g.despedida)}\n` +
             `🎲 Brincadeiras: ${sim(g.brincadeiras)}\n` +
             `👻 Conversa com IA: ${sim(g.ia !== false)}\n` +
+            `🏠 Aluguel: ${CONFIG.aluguelObrigatorio ? textoStatusAluguel(g.aluguel, { obrigatorio: true, prefixo: PREFIXO }).split('\n')[0] : 'modo desligado'}\n` +
             `👑 Modo só dono: ${sim(g.soDono)}\n` +
             `⏱️ Cooldown: ${g.cooldownSeg}s\n` +
             `🔇 Silenciados: ${g.mutes.length}\n` +
@@ -3145,6 +3237,135 @@ async function iniciar() {
           return;
         }
         await responder(`🚫 *Grupos banidos (${lista.length}):*\n${lista.map((id) => `• ${id}`).join('\n')}\n\nPara desbanir: !desbangp <id>`);
+        return;
+      }
+
+      // ---- Aluguel manual por dias ----
+      // O pagamento é fora do bot: o dono recebe e ativa os dias aqui.
+      const idGrupoDosArgs = (listaArgs) => {
+        for (const argBruto of listaArgs) {
+          const arg = String(argBruto || '').replace(/[^0-9@.]/g, '');
+          if (arg.includes('@g.us')) return arg;
+          if (/^\d{10,}$/.test(arg)) return `${arg}@g.us`;
+        }
+        return ehGrupo(chatId) ? chatId : '';
+      };
+
+      // !aluguelmodo on/off — liga/desliga a exigência de aluguel (só dono).
+      if (comando === 'aluguelmodo') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode mudar o modo aluguel.');
+          return;
+        }
+        const v = (args[0] || '').toLowerCase();
+        if (['on', '1', 'ligar', 'ativar'].includes(v)) {
+          CONFIG.aluguelObrigatorio = true;
+          salvarConfig();
+          await responder('👻 Modo aluguel ligado. Grupo sem aluguel ativo não usa comandos nem IA. Dono e subdona continuam passando.');
+        } else if (['off', '0', 'desligar', 'desativar'].includes(v)) {
+          CONFIG.aluguelObrigatorio = false;
+          salvarConfig();
+          await responder('👻 Modo aluguel desligado. A Sants volta a funcionar em todos os grupos.');
+        } else {
+          await responder(`👻 Modo aluguel: ${CONFIG.aluguelObrigatorio ? 'ligado' : 'desligado'}.\nUse: !aluguelmodo on/off`);
+        }
+        return;
+      }
+
+      // !alugar <dias> [id do grupo] / !renovar <dias> [id] — só dono.
+      // Soma os dias ao tempo que ainda resta; vencido conta de agora.
+      if (comando === 'alugar' || comando === 'renovar') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode ativar ou renovar aluguel.');
+          return;
+        }
+        const dias = Number(args[0]);
+        const gid = idGrupoDosArgs(args.slice(1));
+        if (!gid) {
+          await responder('👻 Use dentro do grupo: !alugar <dias>\nOu no privado: !alugar <dias> <id do grupo>');
+          return;
+        }
+        const cfgAluguel = configGrupo(gid);
+        const novoAluguel = adicionarDiasAluguel(cfgAluguel.aluguel, dias);
+        if (!novoAluguel) {
+          await responder('👻 Use: !alugar <dias de 1 a 365>\nExemplo: !alugar 30');
+          return;
+        }
+        cfgAluguel.aluguel = novoAluguel;
+        salvarConfig();
+        if (novoAluguel.vitalicio) {
+          await responder('👑 Este grupo já é livre/vitalício, não precisa de aluguel.');
+        } else {
+          await responder(`✅ Aluguel ativado por ${dias} dia(s).\n⏳ Faltam ${formatarRestanteAluguel(statusAluguel(novoAluguel).restanteMs)}.\n📅 Vence em ${formatarDataAluguel(novoAluguel.expiraEm)}.`);
+        }
+        return;
+      }
+
+      // !aluguel — status do aluguel deste grupo (qualquer pessoa).
+      if (comando === 'aluguel') {
+        const gid = souDono ? idGrupoDosArgs(args) : (ehGrupo(chatId) ? chatId : '');
+        if (!gid) {
+          await responder('👻 Use !aluguel dentro do grupo para ver o status.');
+          return;
+        }
+        await responder(textoStatusAluguel(configGrupo(gid).aluguel, {
+          obrigatorio: CONFIG.aluguelObrigatorio,
+          prefixo: PREFIXO,
+        }));
+        return;
+      }
+
+      // !cancelaraluguel [id] — remove o aluguel do grupo (só dono).
+      if (comando === 'cancelaraluguel') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode cancelar aluguel.');
+          return;
+        }
+        const gid = idGrupoDosArgs(args);
+        if (!gid) {
+          await responder('👻 Use dentro do grupo: !cancelaraluguel\nOu no privado: !cancelaraluguel <id do grupo>');
+          return;
+        }
+        configGrupo(gid).aluguel = null;
+        salvarConfig();
+        await responder('👻 Aluguel cancelado neste grupo.');
+        return;
+      }
+
+      // !aluguelvitalicio / !grupolivre [id] — grupo do dono, sem vencimento.
+      if (comando === 'aluguelvitalicio' || comando === 'grupolivre') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode deixar um grupo livre/vitalício.');
+          return;
+        }
+        const gid = idGrupoDosArgs(args);
+        if (!gid) {
+          await responder('👻 Use dentro do grupo: !grupolivre\nOu no privado: !grupolivre <id do grupo>');
+          return;
+        }
+        configGrupo(gid).aluguel = { vitalicio: true, expiraEm: null, avisado3Dias: false, avisadoVencido: false };
+        salvarConfig();
+        await responder('👑 Grupo livre/vitalício. A Sants funciona aqui sem vencimento. 👻');
+        return;
+      }
+
+      // !listaaluguel — grupos com aluguel ou vitalícios (só dono).
+      if (comando === 'listaaluguel') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode ver a lista de aluguéis.');
+          return;
+        }
+        const linhas = [];
+        for (const [gid, cfg] of Object.entries(CONFIG.grupos || {})) {
+          const status = statusAluguel(cfg?.aluguel);
+          if (status.estado === 'sem') continue;
+          if (status.estado === 'vitalicio') linhas.push(`👑 ${gid} — vitalício`);
+          else if (status.estado === 'ativo') linhas.push(`✅ ${gid} — faltam ${formatarRestanteAluguel(status.restanteMs)} (vence ${formatarDataAluguel(status.expiraEm)})`);
+          else linhas.push(`⏰ ${gid} — vencido em ${formatarDataAluguel(status.expiraEm)}`);
+        }
+        await responder(linhas.length
+          ? `👻 *Aluguéis (${linhas.length}):*\n${linhas.join('\n')}\n\nModo aluguel: ${CONFIG.aluguelObrigatorio ? 'ligado' : 'desligado'}`
+          : `👻 Nenhum grupo com aluguel ainda.\nModo aluguel: ${CONFIG.aluguelObrigatorio ? 'ligado' : 'desligado'}`);
         return;
       }
 
