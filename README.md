@@ -30,7 +30,7 @@ O `!menu` é o índice: `!menuadm` (admin do grupo), `!brincadeiras` (jogos, ran
 
 Raridades (com peso no sorteio): ⚪ Comum 50%, 🔵 Rara 30%, 🟣 Épica 15%, 🟡 Lendária 5%.
 
-São 20 waifus locais, incluindo Hatsune Miku, Rem, Zero Two, Nezuko, Anya, Megumin e a própria **Hu Tao** (Lendária, de Genshin Impact).
+São 20 waifus locais, incluindo Hatsune Miku, Rem, Zero Two, Nezuko, Anya, Megumin e a própria **Hu Tao** (Lendária, de Genshin Impact). A coleção de cada pessoa fica salva em `waifus.json` e sobrevive a reinícios do bot (o arquivo não vai para o GitHub).
 
 Exemplo:
 

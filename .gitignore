@@ -1,6 +1,7 @@
 auth/
 node_modules/
 config.json
+waifus.json
 stickers/
 .sticker-*.jpg
 .sticker-*.webp

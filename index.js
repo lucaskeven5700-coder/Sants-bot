@@ -536,13 +536,15 @@ const QUIZ = [
 ];
 
 // ---------------------------------------------------------------------------
-// Armazenamento em memória (starter).
-// - rollAtual: último roll de cada conversa, esperando !claim.
-// - colecao: waifus que cada usuário já reivindicou.
+// Armazenamento.
+// - colecao: waifus que cada usuário já reivindicou — SALVA em waifus.json,
+//   então sobrevive a reinícios do bot (é o dado que importa guardar).
+// - rollAtual: último roll de cada conversa, esperando !claim (transitório:
+//   se o bot reiniciar, o roll se perde — é só rodar !roll de novo).
 // - ultimoRoll: quando cada usuário rolou pela última vez (cooldown).
 // - quizAtual: pergunta ativa de cada conversa.
-// ATENÇÃO: ao reiniciar o bot, tudo isso é apagado. Para persistir de
-// verdade, salve em um arquivo JSON ou em um banco (ex.: SQLite).
+// - ultimoComandoPorUsuario / ultimoAvisoCooldown: cooldown do !cooldown.
+// Estes últimos são só em memória e zeram ao reiniciar (sem problema).
 // ---------------------------------------------------------------------------
 /** Map<`${chatId}:${userId}`, { waifu, reivindicadaPor }> — por usuário,
  *  para o roll de uma pessoa não apagar o roll de outra no mesmo grupo. */
@@ -556,6 +558,33 @@ const quizAtual = new Map();
 // Cooldown por pessoa/grupo (!cooldown) — só em memória, zera ao reiniciar.
 const ultimoComandoPorUsuario = new Map();
 const ultimoAvisoCooldown = new Map();
+
+// Coleção de waifus persistida em arquivo (não vai para o GitHub).
+const ARQUIVO_WAIFUS = path.join(__dirname, 'waifus.json');
+
+/** Carrega a coleção salva (se existir); arquivo ausente ou corrompido = começa vazia. */
+function carregarWaifus() {
+  try {
+    const dados = JSON.parse(fs.readFileSync(ARQUIVO_WAIFUS, 'utf8'));
+    if (dados && typeof dados === 'object') {
+      for (const [userId, lista] of Object.entries(dados)) {
+        if (Array.isArray(lista)) colecao.set(userId, lista.filter((w) => w && w.nome));
+      }
+    }
+  } catch {} // ainda não existe: começa vazia
+}
+
+/** Salva a coleção em waifus.json (escrita atômica via arquivo temporário). */
+function salvarWaifus() {
+  try {
+    const tmp = `${ARQUIVO_WAIFUS}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(colecao), null, 2));
+    fs.renameSync(tmp, ARQUIVO_WAIFUS);
+    return true;
+  } catch { return false; }
+}
+
+carregarWaifus();
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -1226,12 +1255,6 @@ async function iniciar() {
 
   sock.ev.on('messages.upsert', async ({ messages }) => {
     const msg = messages[0];
-    // Log de depuração: mostra TODA mensagem que chega, para saber se o
-    // bot está recebendo, de quem, e se foi ignorada (fromMe = enviada
-    // pela própria conta do bot, que ele ignora de propósito).
-    console.log(
-      `📩 msg: chat=${msg.key.remoteJid} de=${msg.key.participant || msg.key.remoteJid} fromMe=${!!msg.key.fromMe} temMsg=${!!msg.message}`,
-    );
     if (!msg.message || msg.key.fromMe) return;
 
     const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
@@ -1351,7 +1374,6 @@ async function iniciar() {
     // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
     // Texto normal de conversa devolve null e o bot ignora em silêncio.
     const interpretado = interpretarComando(texto);
-    console.log(`📩 texto=${JSON.stringify((texto || '').slice(0, 60))} comando=${interpretado ? interpretado.comando : 'nenhum (conversa normal)'}`);
     // Cooldown do grupo (!cooldown): intervalo mínimo entre comandos
     // da mesma pessoa. O aviso de espera sai no máximo 1x a cada 5s.
     if (interpretado && ehGrupoMsg) {
@@ -1824,6 +1846,7 @@ async function iniciar() {
         const minhas = colecao.get(remetente) || [];
         minhas.push(atual.waifu);
         colecao.set(remetente, minhas);
+        salvarWaifus(); // a coleção fica salva e sobrevive a reinícios
         await responder(
           `🎉 Você reivindicou *${atual.waifu.nome}* (${atual.waifu.anime})!\n` +
             `Ela agora está na sua coleção. Veja com !perfil`,
@@ -1863,7 +1886,7 @@ async function iniciar() {
         return;
       }
 
-      // !ranking — quem tem mais waifus (só em memória).
+      // !ranking — quem tem mais waifus (da coleção salva).
       if (comando === 'ranking' || comando === 'top') {
         const ranking = [...colecao.entries()]
           .map(([userId, lista]) => ({ userId, total: lista.length }))
