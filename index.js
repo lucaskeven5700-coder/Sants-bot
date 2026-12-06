@@ -1901,10 +1901,10 @@ async function iniciar() {
     // Texto normal de conversa devolve null e o bot ignora em silêncio.
     const interpretado = interpretarComando(texto);
 
-    // Bot desligado (!desligar): ela ignora tudo em silêncio, menos o
-    // dono/subdona mandando !ligar (ou !desligar/!statusbot).
+    // Bot desligado (!botoff): ela ignora tudo em silêncio, menos o
+    // dono/subdona mandando !boton (ou !botoff/!statusbot).
     if (CONFIG.botDesligado
-      && !(souDonoOuSub && ['ligar', 'desligar', 'statusbot'].includes(interpretado?.comando))) {
+      && !(souDonoOuSub && ['ligar', 'desligar', 'boton', 'botoff', 'statusbot'].includes(interpretado?.comando))) {
       return;
     }
 
@@ -4620,21 +4620,21 @@ async function iniciar() {
         return;
       }
 
-      // !desligar / !ligar — ela para de responder tudo (menos o
-      // !ligar do dono/subdona) até ser ligada de novo.
-      if (comando === 'desligar' || comando === 'ligar' || comando === 'statusbot') {
+      // !botoff / !boton — ela para de responder tudo (menos o
+      // !boton do dono/subdona) até ser ligada de novo.
+      if (['desligar', 'ligar', 'botoff', 'boton', 'statusbot'].includes(comando)) {
         if (!souDonoOuSub) {
           await responder('🔌 Só o dono ou a subdona podem ligar e desligar a Sants.');
           return;
         }
         if (comando === 'statusbot') {
-          await responder(CONFIG.botDesligado ? '😴 A Sants está desligada. Use !ligar.' : '👻 A Sants está ligada e trabalhando!');
+          await responder(CONFIG.botDesligado ? '😴 A Sants está desligada. Use !boton.' : '👻 A Sants está ligada e trabalhando!');
           return;
         }
-        CONFIG.botDesligado = comando === 'desligar';
+        CONFIG.botDesligado = comando === 'desligar' || comando === 'botoff';
         salvarConfig();
         await responder(CONFIG.botDesligado
-          ? '😴 Sants desligada. Vou ignorar tudo até você mandar !ligar.'
+          ? '😴 Sants desligada. Vou ignorar tudo até você mandar !boton.'
           : '👻 Sants ligada de novo! Voltei, mestre.');
         return;
       }
