@@ -2629,12 +2629,49 @@ async function iniciar() {
             await responder('⚠️ O áudio ficou grande demais para enviar no WhatsApp.');
             return;
           }
+          // Capa + informações da música (yt-dlp --dump-json).
+          let infoMusica = null;
+          try {
+            const { stdout } = await execFileAsync(
+              'yt-dlp',
+              ['--no-playlist', '--no-warnings', '--dump-json', url],
+              { timeout: 60000, maxBuffer: 10 * 1024 * 1024 },
+            );
+            infoMusica = JSON.parse(stdout.trim().split('\n')[0]);
+          } catch {}
+          const tituloMusica = infoMusica?.title || busca;
+          if (infoMusica) {
+            const dur = Number(infoMusica.duration) || 0;
+            const durTexto = dur
+              ? `${Math.floor(dur / 60)}:${String(Math.floor(dur % 60)).padStart(2, '0')}`
+              : null;
+            const linhasInfo = [
+              `🎵 *${tituloMusica}*`,
+              infoMusica.uploader || infoMusica.channel ? `🎤 Canal: ${infoMusica.uploader || infoMusica.channel}` : null,
+              durTexto ? `⏱️ Duração: ${durTexto}` : null,
+              infoMusica.view_count ? `👀 Visualizações: ${Number(infoMusica.view_count).toLocaleString('pt-BR')}` : null,
+              '',
+              assinaturaSants(),
+            ].filter(Boolean).join('\n');
+            let capa = null;
+            if (infoMusica.thumbnail) {
+              try {
+                const resCapa = await fetch(infoMusica.thumbnail, { signal: AbortSignal.timeout(15000) });
+                if (resCapa.ok) capa = Buffer.from(await resCapa.arrayBuffer());
+              } catch {}
+            }
+            if (capa?.length) {
+              await sock.sendMessage(chatId, { image: capa, caption: linhasInfo }, { quoted: msg }).catch(() => {});
+            } else {
+              await responder(linhasInfo);
+            }
+          }
           await sock.sendMessage(
             chatId,
-            { audio: fs.readFileSync(arquivo), mimetype: 'audio/mpeg', fileName: `${busca.slice(0, 50)}.mp3` },
+            { audio: fs.readFileSync(arquivo), mimetype: 'audio/mpeg', fileName: `${String(tituloMusica).slice(0, 50)}.mp3` },
             { quoted: msg },
           );
-          await responder(assinaturaSants());
+          if (!infoMusica) await responder(assinaturaSants());
         } catch (e) {
           console.error('Erro no play:', e.message);
           await responder('⚠️ Não consegui baixar esse áudio. Confira o nome/link e tente de novo.');
