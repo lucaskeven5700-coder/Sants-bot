@@ -214,7 +214,7 @@ function configGrupo(chatId) {
     despedida: false, ia: true,
     antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
     soDono: false, aluguel: null,
-    antidelete: false, antispam: false, antitrava: false,
+    antidelete: false, antispam: false, antitrava: false, antiroubo: false,
     autorespostas: {}, welcomeTexto: null, despedidaTexto: null,
     mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
     atividade: {}, fecharEm: null, abrirEm: null,
@@ -1651,6 +1651,41 @@ async function iniciar() {
   sock.ev.on('group-participants.update', async ({ id, participants, action, author }) => {
     const cfg = configGrupo(id);
     try {
+      // Anti-roubo do grupo (!antiroubo on): só o dono/subdona mexe nos
+      // admins. Se outro admin promover/rebaixar alguém, a Sants desfaz;
+      // se tentarem remover o dono/subdona/a Sants, ela coloca de volta.
+      if (cfg.antiroubo && author) {
+        const idsBotAR = [sock.user?.id, sock.user?.lid].filter(Boolean);
+        const autorProtegido = ehDono(author) || ehSubdono(author)
+          || idsBotAR.some((idBot) => mesmoJid(author, idBot));
+        if (!autorProtegido && (action === 'promote' || action === 'demote')) {
+          const alvos = participants.map((p) => jidDoParticipante(p)).filter(Boolean);
+          if (alvos.length) {
+            await sock.groupParticipantsUpdate(id, alvos, action === 'promote' ? 'demote' : 'promote').catch(() => {});
+            await sock.sendMessage(id, {
+              text: `🛡️ *Anti-roubo:* @${String(author).split('@')[0]} tentou ${action === 'promote' ? 'promover' : 'rebaixar'} alguém e eu desfiz. Só o dono e a subdona mexem nos admins deste grupo.`,
+              mentions: [author],
+            }).catch(() => {});
+          }
+          return;
+        }
+        if (!autorProtegido && action === 'remove') {
+          const paraVoltar = [];
+          for (const p of participants) {
+            const jid = jidDoParticipante(p);
+            if (!jid) continue;
+            const ehBotAR = jidsDoParticipante(p).some((j) => idsBotAR.some((idBot) => mesmoJid(j, idBot)));
+            if (ehBotAR || (await motivoProtegidoParticipante(sock, p))) paraVoltar.push(jid);
+          }
+          if (paraVoltar.length) {
+            await sock.groupParticipantsUpdate(id, paraVoltar, 'add').catch(() => {});
+            await sock.sendMessage(id, {
+              text: `🛡️ *Anti-roubo:* @${String(author).split('@')[0]} tentou remover quem protege o grupo e eu coloquei de volta.`,
+              mentions: [author],
+            }).catch(() => {});
+          }
+        }
+      }
       if (action === 'add') {
         // Se a própria Sants acabou de entrar e o aluguel é obrigatório,
         // avisa que o grupo precisa de aluguel ativo para ela funcionar.
@@ -2783,6 +2818,20 @@ async function iniciar() {
           return;
         }
         if (comando === 'antiroubo') {
+          const modoGrupo = (args[0] || '').toLowerCase();
+          if (ehGrupo(chatId) && ['on', 'off', '1', '0'].includes(modoGrupo)) {
+            if (!(await exigeAdminGrupo())) return;
+            configGrupo(chatId).antiroubo = modoGrupo === 'on' || modoGrupo === '1';
+            salvarConfig();
+            await responder(configGrupo(chatId).antiroubo
+              ? '🛡️ Anti-roubo do grupo ATIVADO: só o dono e a subdona mexem nos admins. Se outro admin promover/rebaixar alguém, eu desfaço na hora.'
+              : '🛡️ Anti-roubo do grupo desativado.');
+            return;
+          }
+          if (ehGrupo(chatId) && modoGrupo === 'status') {
+            await responder(`🛡️ Anti-roubo do grupo: ${configGrupo(chatId).antiroubo ? 'ativado' : 'desativado'}. Use !antiroubo on/off.`);
+            return;
+          }
           const restante = (eu.antiRouboAte || 0) - Date.now();
           if ((args[0] || '').toLowerCase() === 'status') {
             await responder(restante > 0
@@ -4067,6 +4116,7 @@ async function iniciar() {
             `🕵️ Anti-delete: ${sim(g.antidelete)}\n` +
             `🚫 Anti-spam: ${sim(g.antispam)}\n` +
             `🧱 Anti-trava: ${sim(g.antitrava)}\n` +
+            `🛡️ Anti-roubo do grupo: ${sim(g.antiroubo)}\n` +
             `🖼️ Autofigu: ${sim(g.autofigu)}\n` +
             `👋 Boas-vindas: ${sim(g.welcome)}\n` +
             `👋 Despedida: ${sim(g.despedida)}\n` +
