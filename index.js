@@ -1437,6 +1437,13 @@ async function iniciar() {
         salvarConfig();
       }
     }
+    // Poder de admin da bot: o dono/subdono manda na bot mesmo sem ser
+    // admin do grupo no WhatsApp — vale para !kick, !todos, !promover,
+    // fechar/abrir grupo, ban com figurinha e todos os comandos que
+    // pedem admin do grupo. Limite do WhatsApp (não da bot): expulsar,
+    // apagar mensagem, promover e fechar/abrir o grupo só funcionam se
+    // A BOT for admin do grupo — o cargo do dono no grupo não muda isso.
+    const ehAdminOuDono = (participantes) => souDonoOuSub || ehAdmin(participantes, remetente);
 
     // ------------------------------------------------------------------
     // Proteção do grupo (antes dos comandos): mutes, blacklist, anti-link,
@@ -1602,7 +1609,7 @@ async function iniciar() {
           return;
         }
         const participantes = await participantesDoGrupo(sock, chatId);
-        if (!ehAdmin(participantes, remetente)) {
+        if (!ehAdminOuDono(participantes)) {
           await responderFig('🛡️ Só admins do grupo podem banir com a figurinha.');
           return;
         }
@@ -1656,7 +1663,7 @@ async function iniciar() {
         return false;
       }
       const participantes = await participantesDoGrupo(sock, chatId);
-      if (!ehAdmin(participantes, remetente)) {
+      if (!ehAdminOuDono(participantes)) {
         await responder('🛡️ Só admins do grupo podem usar este comando.');
         return false;
       }
@@ -2328,7 +2335,7 @@ async function iniciar() {
           return;
         }
         const participantes = await participantesDoGrupo(sock, chatId);
-        if (!ehAdmin(participantes, remetente)) {
+        if (!ehAdminOuDono(participantes)) {
           await responder('🛡️ Só admins do grupo podem usar o !todos.');
           return;
         }
@@ -2360,7 +2367,7 @@ async function iniciar() {
           return;
         }
         const participantes = await participantesDoGrupo(sock, chatId);
-        if (!ehAdmin(participantes, remetente)) {
+        if (!ehAdminOuDono(participantes)) {
           await responder('🛡️ Só admins do grupo podem usar o !kick.');
           return;
         }
@@ -2892,7 +2899,7 @@ async function iniciar() {
           return;
         }
         const participantes = await participantesDoGrupo(sock, chatId);
-        if (!ehAdmin(participantes, remetente)) {
+        if (!ehAdminOuDono(participantes)) {
           await responder('🛡️ Só admins do grupo podem usar o !promover.');
           return;
         }
@@ -2921,7 +2928,7 @@ async function iniciar() {
           return;
         }
         const participantes = await participantesDoGrupo(sock, chatId);
-        if (!ehAdmin(participantes, remetente)) {
+        if (!ehAdminOuDono(participantes)) {
           await responder('🛡️ Só admins do grupo podem fechar o grupo.');
           return;
         }
@@ -2941,7 +2948,7 @@ async function iniciar() {
           return;
         }
         const participantes = await participantesDoGrupo(sock, chatId);
-        if (!ehAdmin(participantes, remetente)) {
+        if (!ehAdminOuDono(participantes)) {
           await responder('🛡️ Só admins do grupo podem abrir o grupo.');
           return;
         }
