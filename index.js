@@ -124,7 +124,7 @@ function carregarConfig() {
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
   // aluguelObrigatorio: quando ligado, grupo só funciona com aluguel ativo.
-  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [] };
+  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [], pvSoDono: false };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -144,6 +144,7 @@ function carregarConfig() {
         gruposBanidos: Array.isArray(salvo.gruposBanidos) ? salvo.gruposBanidos : [],
         aluguelObrigatorio: salvo.aluguelObrigatorio === true,
         lembretes: Array.isArray(salvo.lembretes) ? salvo.lembretes : [],
+        pvSoDono: salvo.pvSoDono === true,
       };
     }
   } catch {}
@@ -1795,6 +1796,9 @@ async function iniciar() {
     // Só vale em grupo; admins e dono/subdona são isentos das exclusões.
     // ------------------------------------------------------------------
     const ehGrupoMsg = ehGrupo(chatId);
+    // Modo PV só dono (!modopv on): no privado, ela ignora em silêncio
+    // quem não é dono/subdona — comandos e conversa com IA.
+    if (!ehGrupoMsg && CONFIG.pvSoDono && !souDonoOuSub) return;
     const texto = extrairTexto(msg);
     // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
     // Texto normal de conversa devolve null e o bot ignora em silêncio.
@@ -4239,6 +4243,26 @@ async function iniciar() {
         } catch {
           await responder('⚠️ Não consegui gerar o backup.');
         }
+        return;
+      }
+
+      // !modopv on/off — no privado, só dono/subdona recebem resposta.
+      if (comando === 'modopv' || comando === 'pvdonos') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode ligar o modo PV.');
+          return;
+        }
+        const modoPv = (args[0] || '').toLowerCase();
+        if (modoPv === 'on' || modoPv === '1') CONFIG.pvSoDono = true;
+        else if (modoPv === 'off' || modoPv === '0') CONFIG.pvSoDono = false;
+        else {
+          await responder(`🔒 Modo PV só dono/subdona: ${CONFIG.pvSoDono ? 'ativado' : 'desativado'}.\nUse: !modopv on/off`);
+          return;
+        }
+        salvarConfig();
+        await responder(CONFIG.pvSoDono
+          ? '🔒 Modo PV ativado: no privado, só respondo o dono e a subdona. O resto eu ignoro em silêncio.'
+          : '🔓 Modo PV desativado: volto a responder todo mundo no privado.');
         return;
       }
 

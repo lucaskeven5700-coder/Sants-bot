@@ -261,6 +261,9 @@ export function textoMenuDono(dono, prefixo = '!') {
       '┃   ↳ Menu completo do aluguel por dias',
     ]),
     ...secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒', [
+      '┃ ⌁ !modopv on/off',
+      '┃   ↳ No PV, só responde dono e subdona',
+      '┃',
       '┃ ⌁ !mododono on/off',
       '┃   ↳ No grupo, só o dono usa os comandos',
       '┃',
