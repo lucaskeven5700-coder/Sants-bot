@@ -969,9 +969,27 @@ async function iniciar() {
             if (cfgGrupo.antilink && LINK_REGEX.test(textoFiltro)) {
               if (await apagarAtual()) await avisar(`🔗 @${remetente.split('@')[0]} links não são permitidos aqui.`);
             } else if (cfgGrupo.antipay && PAGAMENTO_REGEX.test(textoFiltro)) {
-              if (await apagarAtual()) await avisar(`💸 @${remetente.split('@')[0]} mensagens de pagamento não são permitidas aqui.`);
+              // Anti-pay bane: apaga a mensagem e expulsa quem mandou.
+              // Se o bot não for admin e não conseguir expulsar, a
+              // mensagem continua apagada e fica só o aviso.
+              if (await apagarAtual()) {
+                try {
+                  await sock.groupParticipantsUpdate(chatId, [remetente], 'remove');
+                  await avisar(`💸 @${remetente.split('@')[0]} foi banido por mandar mensagem de pagamento.`);
+                } catch {
+                  await avisar(`💸 @${remetente.split('@')[0]} mensagens de pagamento não são permitidas aqui.`);
+                }
+              }
             } else if (cfgGrupo.antifantasma && ehMensagemFantasma(textoFiltro)) {
-              if (await apagarAtual()) await avisar(`👻 @${remetente.split('@')[0]} mensagens invisíveis não são permitidas aqui.`);
+              // Anti-fantasma bane: apaga a mensagem e expulsa quem mandou.
+              if (await apagarAtual()) {
+                try {
+                  await sock.groupParticipantsUpdate(chatId, [remetente], 'remove');
+                  await avisar(`👻 @${remetente.split('@')[0]} foi banido por mandar mensagem invisível.`);
+                } catch {
+                  await avisar(`👻 @${remetente.split('@')[0]} mensagens invisíveis não são permitidas aqui.`);
+                }
+              }
             } else if (cfgGrupo.antipalavrao && temPalavrao(textoFiltro)) {
               if (await apagarAtual()) await avisar(`🤬 @${remetente.split('@')[0]} sem palavrão no grupo, mortal!`);
             }

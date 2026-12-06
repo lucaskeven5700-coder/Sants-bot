@@ -92,8 +92,8 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 | Comando | O que faz |
 | --- | --- |
 | `!antilink on/off` | Apaga mensagem com link |
-| `!antipay on/off` | Apaga mensagem de pagamento (Pix) |
-| `!antifantasma on/off` | Apaga mensagem invisível (só caracteres invisíveis) |
+| `!antipay on/off` | Bane quem mandar mensagem de pagamento (Pix) |
+| `!antifantasma on/off` | Bane quem mandar mensagem invisível (só caracteres invisíveis) |
 | `!xingamentos on/off` | Apaga mensagem com palavrão |
 | `!views on/off` | Anti view-once: revela foto/vídeo de visualização única |
 | `!welcome on/off` | Boas-vindas quando alguém entra no grupo |
