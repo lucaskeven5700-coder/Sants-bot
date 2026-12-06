@@ -11,7 +11,9 @@
  * bot se chama Sants Bot, feito para o Lucas.
  *
  * Biblioteca: @whiskeysockets/baileys (oficial, multi-device).
- * Sem chave de API, sem API externa de anime — tudo local.
+ * A conversa com IA é opcional: usa Gemini ou Groq com a chave guardada
+ * só no aparelho (.env local, fora do GitHub). Sem chave, os comandos
+ * continuam funcionando normalmente.
  *
  * Como usar:
  *   npm install
@@ -76,7 +78,16 @@ import {
   temPalavrao,
   ehMensagemFantasma,
 } from './menus.js';
+import {
+  carregarArquivoEnvIA,
+  detectarChamadaIA,
+  iaConfigurada,
+  nomeProvedorIA,
+  responderComIA,
+} from './ia.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Chave da IA só no aparelho: .env local (não vai para o GitHub).
+carregarArquivoEnvIA(path.join(__dirname, '.env'));
 
 const CAMINHO_CONFIG = path.join(__dirname, 'config.json');
 // Config do bot — salva em config.json (não vai para o GitHub):
@@ -127,7 +138,7 @@ function configGrupo(chatId) {
   const padroes = {
     antilink: false, antipay: false, antifantasma: false,
     antipalavrao: false, autofigu: false, welcome: false,
-    despedida: false,
+    despedida: false, ia: true,
     antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
     soDono: false,
     mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
@@ -619,6 +630,11 @@ const quizAtual = new Map();
 // Cooldown por pessoa/grupo (!cooldown) — só em memória, zera ao reiniciar.
 const ultimoComandoPorUsuario = new Map();
 const ultimoAvisoCooldown = new Map();
+// Conversa com IA: últimas mensagens por pessoa/conversa, só em memória.
+// Não salva conversa em arquivo; ao reiniciar, a Sants esquece o assunto.
+const historicoIA = new Map();
+const ultimoUsoIA = new Map();
+const ultimoAvisoIASemChave = new Map();
 
 // Coleção de waifus persistida em arquivo (não vai para o GitHub).
 const ARQUIVO_WAIFUS = path.join(__dirname, 'waifus.json');
@@ -681,6 +697,102 @@ function extrairTexto(msg) {
     m.videoMessage?.caption ||
     ''
   ).trim();
+}
+
+function contextoDaMensagem(msg) {
+  const m = msg.message || {};
+  return (
+    m.extendedTextMessage?.contextInfo ||
+    m.imageMessage?.contextInfo ||
+    m.videoMessage?.contextInfo ||
+    m.stickerMessage?.contextInfo ||
+    null
+  );
+}
+
+function mesmoJid(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [usuarioA, servidorA] = String(a).split('@');
+  const [usuarioB, servidorB] = String(b).split('@');
+  return servidorA === servidorB && usuarioA.split(':')[0] === usuarioB.split(':')[0];
+}
+
+function textoDaMensagemCitada(msg) {
+  const citada = contextoDaMensagem(msg)?.quotedMessage;
+  if (!citada) return '';
+  return (
+    citada.conversation ||
+    citada.extendedTextMessage?.text ||
+    citada.imageMessage?.caption ||
+    citada.videoMessage?.caption ||
+    ''
+  ).trim();
+}
+
+/**
+ * Conversa com a IA já no papel da Sants. Guarda só as últimas mensagens
+ * de cada pessoa naquela conversa, para ela lembrar do assunto sem salvar
+ * conversa em arquivo.
+ */
+async function conversarComIA({ sock, msg, chatId, remetente, textoUsuario, nome, papel, ehGrupoMsg }) {
+  const chave = `${chatId}:${remetente}`;
+  const agora = Date.now();
+  if (agora - (ultimoUsoIA.get(chave) || 0) < 4000) return false;
+  ultimoUsoIA.set(chave, agora);
+
+  if (!iaConfigurada()) {
+    if (agora - (ultimoAvisoIASemChave.get(chatId) || 0) > 10 * 60 * 1000) {
+      ultimoAvisoIASemChave.set(chatId, agora);
+      await sock.sendMessage(chatId, {
+        text: '👻 Quero conversar, mas minha IA ainda não foi ligada pelo mestre. Os comandos continuam funcionando normalmente.',
+      }, { quoted: msg }).catch(() => {});
+    }
+    return true;
+  }
+
+  const entradaAnterior = historicoIA.get(chave);
+  const historico = entradaAnterior && agora - entradaAnterior.atualizadoEm < 2 * 60 * 60 * 1000
+    ? entradaAnterior.mensagens
+    : [];
+
+  try {
+    await sock.sendPresenceUpdate?.('composing', chatId).catch(() => {});
+    const resposta = await responderComIA({
+      texto: textoUsuario,
+      historico,
+      nome,
+      papel,
+      prefixo: PREFIXO,
+      ehGrupo: ehGrupoMsg,
+    });
+    await sock.sendMessage(chatId, { text: resposta.texto }, { quoted: msg });
+    historicoIA.set(chave, {
+      atualizadoEm: Date.now(),
+      mensagens: [
+        ...historico,
+        { role: 'user', content: textoUsuario },
+        { role: 'assistant', content: resposta.texto },
+      ].slice(-8),
+    });
+    if (historicoIA.size > 200) {
+      const maisAntiga = [...historicoIA.entries()].sort((a, b) => a[1].atualizadoEm - b[1].atualizadoEm)[0]?.[0];
+      if (maisAntiga) historicoIA.delete(maisAntiga);
+    }
+  } catch (erro) {
+    console.error('Erro na IA da Sants:', erro.message);
+    const frases = [
+      '👻 Minha cabecinha de fantasma travou agora. Tenta de novo daqui a pouquinho?',
+      '🕯️ A lanterna piscou e eu perdi o fio da conversa. Manda de novo?',
+      '👻 Deu um nó no meu pensamento agora. Tenta outra vez?',
+    ];
+    await sock.sendMessage(chatId, {
+      text: frases[Math.floor(Math.random() * frases.length)],
+    }, { quoted: msg }).catch(() => {});
+  } finally {
+    await sock.sendPresenceUpdate?.('paused', chatId).catch(() => {});
+  }
+  return true;
 }
 
 /**
@@ -1717,6 +1829,36 @@ async function iniciar() {
       // Qualquer outra figurinha: não é comando, o bot ignora em silêncio.
       return;
     }
+
+    // Conversa com IA: no privado ela responde; no grupo, só quando é
+    // marcada, respondida ou chamada pelo nome. Comando sempre tem
+    // prioridade, e o modo só dono / !ia off continuam valendo.
+    if (!interpretado && texto) {
+      const ctx = contextoDaMensagem(msg);
+      const idsBot = [sock.user?.id, sock.user?.lid].filter(Boolean);
+      const mencionadoBot = (ctx?.mentionedJid || []).some((jid) => idsBot.some((id) => mesmoJid(jid, id)));
+      const respondeuBot = !!ctx?.participant && idsBot.some((id) => mesmoJid(ctx.participant, id));
+      const chamada = detectarChamadaIA({ texto, ehGrupo: ehGrupoMsg, mencionadoBot, respondeuBot });
+      const iaLigada = !ehGrupoMsg || configGrupo(chatId).ia !== false;
+      const respeitaModoDono = !(ehGrupoMsg && configGrupo(chatId).soDono && !souDono);
+      if (chamada.chamar && iaLigada && respeitaModoDono) {
+        const citada = textoDaMensagemCitada(msg);
+        const textoParaIA = citada && !respondeuBot
+          ? `[Mensagem citada: ${citada.slice(0, 500)}]\n${chamada.textoLimpo}`
+          : chamada.textoLimpo;
+        await conversarComIA({
+          sock,
+          msg,
+          chatId,
+          remetente,
+          textoUsuario: textoParaIA,
+          nome: String(msg.pushName || '').trim().slice(0, 40),
+          papel: souDono ? 'dono' : souDonoOuSub ? 'subdona' : 'membro',
+          ehGrupoMsg,
+        });
+        return;
+      }
+    }
     if (!interpretado) return;
 
     const { comando, args, partes } = interpretado;
@@ -1814,6 +1956,47 @@ async function iniciar() {
       // !ping
       if (comando === 'ping') {
         await responder(`🏓 pong!\n⏱️ Online há: ${formatarUptime(Date.now() - INICIO)}\n👻 A Sants Bot está viva... ou quase!`);
+        return;
+      }
+
+      // !ia / !sants / !perguntar — conversa com a IA no papel da Sants.
+      // !ia on/off liga ou desliga a conversa neste grupo (só admins).
+      if (comando === 'ia' || comando === 'sants' || comando === 'perguntar') {
+        const primeira = (args[0] || '').toLowerCase();
+        if (['on', 'off', '1', '0', 'ligar', 'desligar', 'ativar', 'desativar'].includes(primeira)) {
+          if (!(await exigeAdminGrupo())) return;
+          await toggleGrupo('ia', 'Conversa com IA', 'ia');
+          return;
+        }
+        if (primeira === 'status') {
+          const provedor = nomeProvedorIA();
+          const estadoGrupo = ehGrupo(chatId)
+            ? `\nNeste grupo: ${configGrupo(chatId).ia !== false ? '✅ ativada' : '❌ desativada'}`
+            : '';
+          await responder(provedor
+            ? `👻 Minha IA está ligada (${provedor}). Chama meu nome, me marca ou usa !ia <pergunta>.${estadoGrupo}`
+            : `👻 Minha IA ainda não foi ligada pelo mestre. Os comandos continuam funcionando normalmente.${estadoGrupo}`);
+          return;
+        }
+        const pergunta = args.join(' ').trim();
+        if (!pergunta) {
+          await responder('👻 Fala comigo assim: !ia <pergunta>\nOu só chama meu nome no grupo. No privado, pode conversar direto.');
+          return;
+        }
+        if (ehGrupo(chatId) && configGrupo(chatId).ia === false && !souDono) {
+          await responder('👻 Minha conversa com IA está desativada neste grupo. Um admin pode ativar com !ia on.');
+          return;
+        }
+        await conversarComIA({
+          sock,
+          msg,
+          chatId,
+          remetente,
+          textoUsuario: pergunta,
+          nome: String(msg.pushName || '').trim().slice(0, 40),
+          papel: souDono ? 'dono' : souDonoOuSub ? 'subdona' : 'membro',
+          ehGrupoMsg,
+        });
         return;
       }
 
@@ -2604,6 +2787,7 @@ async function iniciar() {
             `👋 Boas-vindas: ${sim(g.welcome)}\n` +
             `👋 Despedida: ${sim(g.despedida)}\n` +
             `🎲 Brincadeiras: ${sim(g.brincadeiras)}\n` +
+            `👻 Conversa com IA: ${sim(g.ia !== false)}\n` +
             `👑 Modo só dono: ${sim(g.soDono)}\n` +
             `⏱️ Cooldown: ${g.cooldownSeg}s\n` +
             `🔇 Silenciados: ${g.mutes.length}\n` +
@@ -3221,8 +3405,8 @@ async function iniciar() {
         return;
       }
 
-      // Comando desconhecido com o prefixo — ajuda rápida.
-      await responder(`❓ Comando desconhecido, mortal! Digite ${PREFIXO}menu para ver os comandos. 👻`);
+      // Comando desconhecido com o prefixo — ajuda rápida, sem gastar IA.
+      await responder(`❓ Esse comando eu não conheço, mortal! Digite ${PREFIXO}menu para ver os comandos. Se quer conversar comigo, chama meu nome ou usa ${PREFIXO}ia <pergunta>. 👻`);
     } catch (erro) {
       console.error('Erro ao processar comando:', erro);
       try {

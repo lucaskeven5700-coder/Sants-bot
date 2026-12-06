@@ -9,7 +9,7 @@ Inspiração (conceitos, não cópia de código):
 
 > **Nome do bot:** Sants Bot — feito para o Lucas.
 >
-> **Personalidade:** divertida, no estilo da Hu Tao — diretora da funerária, adora uma piada com fantasminha 👻 e lanterna. O bot se chama Sants Bot, mas fala como a Hu Tao nas respostas.
+> **Personalidade:** a Sants é uma bot feminina, divertida, esperta e carinhosa, com um toque de fantasminha 👻 e lanterna. Com a IA ligada, ela conversa com personalidade própria em vez de responder de forma genérica.
 
 ## Comandos
 
@@ -115,7 +115,38 @@ Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com m
 | `!menu` | Mostra o menu completo, com todas as seções |
 | `!ajuda` | Mesmo que `!menu` |
 | `!ping` | Responde `pong` + tempo online do bot |
+| `!ia <pergunta>` | Conversa com a IA no papel da Sants (apelidos: `!sants`, `!perguntar`) |
+| `!ia status` | Mostra se a IA está ligada |
+| `!ia on/off` | Liga/desliga a conversa com IA no grupo (só admins) |
 | `!download` | Explica que download não está ativado (veja abaixo) |
+
+### 👻 Conversa com IA e personalidade da Sants
+
+Com uma chave de IA configurada, a Sants conversa de verdade, com a personalidade dela: bot feminina, divertida, chama o dono de mestre de vez em quando, reconhece a subdona e lembra das últimas mensagens de cada pessoa naquela conversa.
+
+- **No privado:** ela responde a conversa normalmente.
+- **No grupo:** ela só responde quando é marcada, quando respondem uma mensagem dela, quando chamam pelo nome (“Sants, ...”) ou com `!ia <pergunta>` — assim não vira spam.
+- **Comandos têm prioridade:** texto de comando não vai para a IA.
+- Um admin pode desligar em um grupo com `!ia off` e religar com `!ia on`.
+- O histórico recente fica só na memória do bot e some ao reiniciar.
+
+Para ligar, crie uma chave gratuita no Google AI Studio (Gemini) ou na Groq e guarde **só no aparelho**, em um arquivo `.env` na pasta do bot:
+
+```bash
+echo 'GEMINI_API_KEY=SUA_CHAVE_AQUI' > .env
+npm start
+```
+
+ou, usando a Groq:
+
+```bash
+echo 'GROQ_API_KEY=SUA_CHAVE_AQUI' > .env
+npm start
+```
+
+Nunca coloque a chave no GitHub, em grupo ou em print. O arquivo `.env` já está no `.gitignore`. Sem chave, o bot continua funcionando normalmente; só a conversa com IA fica desligada.
+
+Atenção à privacidade: as mensagens que chamam a IA são enviadas ao provedor escolhido (Google/Gemini ou Groq) para gerar a resposta. Não use a conversa para mandar senha, documento ou dado sensível.
 
 ### 👑 Dono do bot
 

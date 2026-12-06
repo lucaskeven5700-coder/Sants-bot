@@ -25,21 +25,18 @@ Precisa de Node 20 ou mais novo. Se o `node -v` mostrar menos que v20, atualize 
 
 ## 3. Baixar o Sants Bot
 
-Baixe o arquivo `sants-bot.zip` que o Meliodas te mandou, extraia, ou se preferir copiar os arquivos pelo celular:
-
-No Termux, entre na pasta onde estão os arquivos. Exemplo, se você extraiu em Downloads:
+Baixe pelo GitHub (não precisa de zip):
 
 ```bash
-termux-setup-storage
-cd ~/storage/downloads/sants-bot
+git clone https://github.com/lucaskeven5700-coder/Sants-bot.git
+cd Sants-bot
 ```
 
-Se você baixou o zip:
+Se você já baixou antes, atualize em vez de baixar de novo:
 
 ```bash
-pkg install -y unzip
-unzip sants-bot.zip
-cd sants-bot
+cd Sants-bot
+git pull
 ```
 
 ## 4. Instalar as dependências (passo importante no Termux)
@@ -107,6 +104,23 @@ Vai aparecer no terminal algo como `🔑 SEU CÓDIGO: 1234-5678`.
 Na primeira conexão é criada a pasta `auth/` com a sessão. Não apague e não compartilhe essa pasta.
 
 Para parar: `Ctrl + C` no Termux.
+
+### Ligar a conversa com IA da Sants (opcional)
+
+A IA faz a Sants conversar com personalidade própria. Ela responde no privado e, no grupo, quando é marcada, respondida, chamada pelo nome ou com `!ia <pergunta>`.
+
+1. Crie uma chave gratuita no Google AI Studio (Gemini) ou na Groq.
+2. Na pasta do bot no Termux, guarde a chave só no celular:
+
+```bash
+cd Sants-bot
+echo 'GEMINI_API_KEY=SUA_CHAVE_AQUI' > .env
+npm start
+```
+
+Se a chave for da Groq, troque `GEMINI_API_KEY` por `GROQ_API_KEY`.
+
+Nunca mande a chave em grupo, print ou GitHub. Sem chave, os comandos continuam funcionando; só a conversa com IA fica desligada. Para testar, mande `!ia status` e depois `!ia oi, quem é você?` (troque `!` pelo seu prefixo atual).
 
 ## 7. Se fechar o Termux, o bot cai
 
