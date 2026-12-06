@@ -105,7 +105,7 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 
 ### 🎲 Brincadeiras (`!brincadeiras`)
 
-Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com membros (`!tapa @pessoa`, `!beijo @pessoa`, `!abracar @pessoa`...), rankings Top 5 (`!rankgay`, `!rankcorno`, `!rankrico`...), `!jokenpo` + `!rankjkp`, `!roleta`, `!moeda`, `!piada`, `!ship @a @b`, `!dado` e `!quiz`. Dá para desligar tudo no grupo com `!brincadeiras off`.
+Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com membros (`!tapa @pessoa`, `!beijo @pessoa`, `!abracar @pessoa`... — mandam um GIF de anime junto), rankings Top 5 (`!rankgay`, `!rankcorno`, `!rankrico`...), `!jokenpo` + `!rankjkp`, `!roleta`, `!moeda`, `!piada`, `!ship @a @b`, `!dado` e `!quiz`. Dá para desligar tudo no grupo com `!brincadeiras off`.
 
 ### ⚙️ Geral
 

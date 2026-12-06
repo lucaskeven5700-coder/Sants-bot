@@ -267,6 +267,7 @@ export function textoMenuBrincadeiras(dono, prefixo = '!') {
     ]),
     ...secaoMenu('𝐀ÇÕ𝐄𝐒 𝐂𝐎𝐌 𝐌𝐄𝐌𝐁𝐑𝐎𝐒', [
       '┃ Use: !<ação> @membro — ex.: !tapa @fulano',
+      '┃ As ações mandam um GIF de anime junto 🎞️',
       '┃',
       '┃ ⌁ !tapa !tomate !carinho !aplaudir !cafune',
       '┃ ⌁ !chutar !acenar !dancar !morder !atirar',

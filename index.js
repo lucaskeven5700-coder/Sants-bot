@@ -717,6 +717,39 @@ async function converterVideoParaSticker(buffer) {
   }
 }
 
+// GIFs de anime para as ações (!beijo, !tapa...): categoria da API
+// gratuita nekos.best (sem chave) para cada ação que tem equivalente.
+// Ações sem GIF na API (tomate, aplaudir, matar, foda, rasteira,
+// puxarorelha, ovo) continuam só com texto.
+const GIF_ACAO = {
+  tapa: 'slap', carinho: 'pat', cafune: 'pat', chutar: 'kick',
+  acenar: 'wave', dancar: 'dance', morder: 'bite', atirar: 'shoot',
+  beliscar: 'poke', abracar: 'hug', beijo: 'kiss', soco: 'punch',
+  piscada: 'wink', cutucar: 'poke', comer: 'feed', voadora: 'kick',
+};
+
+/**
+ * Busca um GIF de anime para uma ação; devolve o buffer ou null.
+ * Se a API falhar (ou a ação não tiver GIF), o handler manda só o
+ * texto — a brincadeira nunca quebra por causa do GIF.
+ */
+async function buscarGifAcao(comando) {
+  const categoria = GIF_ACAO[comando];
+  if (!categoria) return null;
+  try {
+    const res = await fetch(`https://nekos.best/api/v2/${categoria}`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const dados = await res.json();
+    const url = dados?.results?.[0]?.url;
+    if (!url) return null;
+    const gif = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!gif.ok) return null;
+    const buf = Buffer.from(await gif.arrayBuffer());
+    if (!buf.length || buf.length > 16 * 1024 * 1024) return null;
+    return buf;
+  } catch { return null; }
+}
+
 // ---------------------------------------------------------------------------
 // Figurinha com som (sound sticker) — formato novo do WhatsApp (nov/2026).
 //
@@ -2026,10 +2059,16 @@ async function iniciar() {
           await responder('😅 Você não pode fazer isso em si mesmo, mortal!');
           return;
         }
-        await responder(
-          `💘 @${remetente.split('@')[0]} ${ACOES[comando]} @${alvoAcao.split('@')[0]}`,
-          { mentions: [remetente, alvoAcao] },
-        );
+        const textoAcao = `💘 @${remetente.split('@')[0]} ${ACOES[comando]} @${alvoAcao.split('@')[0]}`;
+        // Ação com GIF de anime (quando a API tem um para ela).
+        const gif = await buscarGifAcao(comando);
+        if (gif) {
+          try {
+            await sock.sendMessage(chatId, { video: gif, gifPlayback: true, caption: textoAcao, mentions: [remetente, alvoAcao] }, { quoted: msg });
+            return;
+          } catch {}
+        }
+        await responder(textoAcao, { mentions: [remetente, alvoAcao] });
         return;
       }
 
