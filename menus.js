@@ -28,7 +28,7 @@ function cabecalhoMenu(titulo, dono) {
 // Troca o prefixo dos comandos no texto do menu (!menu → .menu).
 // Só troca o "!" que vem antes de uma letra ou "<" (nome de comando),
 // então "BANIDO!" e as piadas não são afetadas.
-function comPrefixo(texto, prefixo) {
+export function comPrefixo(texto, prefixo) {
   if (!prefixo || prefixo === '!') return texto;
   return texto.replace(/!(?=[a-zA-Zà-úÀ-Ú<])/g, prefixo);
 }
@@ -237,7 +237,7 @@ export function textoMenuDono(dono, prefixo = '!') {
 // Quadro do dono (!dono): mais bonito e imponente — o dono e as subdonas
 // em destaque, com o quadro no mesmo estilo dos menus.
 // ---------------------------------------------------------------------------
-export function textoDono(dono, subdonas, extras = []) {
+export function textoDono(dono, subdonas, extras = [], prefixo = '!') {
   const donoTxt = dono ? `@${String(dono).split('@')[0]}` : 'ninguém ainda';
   const subsTxt = (subdonas || []).length
     ? subdonas.map((s) => `@${String(s).split('@')[0]}`).join(', ')
@@ -245,7 +245,7 @@ export function textoDono(dono, subdonas, extras = []) {
   const extrasTxt = (extras || []).length
     ? extras.map((e) => `@${String(e).split('@')[0]}`).join(', ')
     : null;
-  return [
+  return comPrefixo([
     '┏╾═╼❋╾═╼⟡╾═╼❋╾═╼┓',
     '┃ 👑 𝐃𝐎𝐍𝐎 𝐃𝐎 𝐒𝐀𝐍𝐓𝐒 𝐁𝐎𝐓 👑',
     '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
@@ -259,7 +259,7 @@ export function textoDono(dono, subdonas, extras = []) {
     '┃ Trocar o dono:',
     '┃ !setdono @pessoa',
     '┗╾═╼❋╾═╼⟡╾═╼❋╾═╼┛',
-  ].join('\n');
+  ].join('\n'), prefixo);
 }
 
 // ---------------------------------------------------------------------------

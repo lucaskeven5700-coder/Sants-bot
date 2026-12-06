@@ -59,6 +59,7 @@ import {
   textoMenuBrincadeiras,
   textoMenuDono,
   textoDono,
+  comPrefixo,
   textoChegadaDona,
   textoSaidaDona,
   textoChegadaSubdona,
@@ -172,9 +173,9 @@ function agendarUmTempoPg(sock, gid, chave, hhmm, modo) {
     try {
       await sock.groupSettingUpdate(gid, modo);
       await sock.sendMessage(gid, {
-        text: modo === 'announcement'
+        text: comPrefixo(modo === 'announcement'
           ? '🔒 Grupo fechado (programado pelo !tempo-pg).'
-          : '🔓 Grupo aberto (programado pelo !tempo-pg).',
+          : '🔓 Grupo aberto (programado pelo !tempo-pg).', PREFIXO),
       });
     } catch {}
     agendarUmTempoPg(sock, gid, chave, hhmm, modo);
@@ -1673,7 +1674,7 @@ async function iniciar() {
       if (hashFigBan && ehFigBan(stickerMsg, hashFigBan)) {
         // responder ainda não existe aqui, então manda direto.
         const responderFig = (textoResposta, opcoes = {}) =>
-          sock.sendMessage(chatId, { text: textoResposta, ...opcoes }, { quoted: msg });
+          sock.sendMessage(chatId, { text: comPrefixo(textoResposta, PREFIXO), ...opcoes }, { quoted: msg });
         if (!ehGrupo(chatId)) {
           await responderFig('🛡️ O ban com figurinha só funciona em grupo.');
           return;
@@ -1721,8 +1722,10 @@ async function iniciar() {
     const { comando, args, partes } = interpretado;
 
     // Envia a resposta na mesma conversa, citando a mensagem original.
+    // comPrefixo troca o "!" dos comandos pelo prefixo atual (ex.: #roll),
+    // para as ajudas/erros combinarem com o prefixo que o dono escolheu.
     const responder = (textoResposta, opcoes = {}) =>
-      sock.sendMessage(chatId, { text: textoResposta, ...opcoes }, { quoted: msg });
+      sock.sendMessage(chatId, { text: comPrefixo(textoResposta, PREFIXO), ...opcoes }, { quoted: msg });
 
     // Atalhos usados pelos comandos de admin (dentro do try, abaixo):
     // exigeAdminGrupo() — só grupo + só admin; toggleGrupo() — liga/desliga
@@ -3033,7 +3036,7 @@ async function iniciar() {
       // !dono — quadro imponente com o dono e as subdonas do bot.
       if (comando === 'dono') {
         await responder(
-          textoDono(CONFIG.dono, CONFIG.subdonos, CONFIG.donoExtras),
+          textoDono(CONFIG.dono, CONFIG.subdonos, CONFIG.donoExtras, PREFIXO),
           { mentions: [CONFIG.dono, ...(CONFIG.donoExtras || []), ...CONFIG.subdonos].filter(Boolean) },
         );
         return;
