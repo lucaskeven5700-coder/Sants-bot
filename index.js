@@ -1658,6 +1658,24 @@ async function iniciar() {
         const idsBotAR = [sock.user?.id, sock.user?.lid].filter(Boolean);
         const autorProtegido = ehDono(author) || ehSubdono(author)
           || idsBotAR.some((idBot) => mesmoJid(author, idBot));
+        // Se rebaixarem a própria Sants sem autorização, ela não consegue
+        // se promover de volta (o WhatsApp exige admin para isso): avisa
+        // o mestre no PV na hora para ele devolver o admin dela.
+        const botRebaixada = action === 'demote' && participants.some((p) =>
+          jidsDoParticipante(p).some((j) => idsBotAR.some((idBot) => mesmoJid(j, idBot))));
+        if (!autorProtegido && botRebaixada && CONFIG.dono) {
+          let nomeGrupoAR = id;
+          try { nomeGrupoAR = (await sock.groupMetadata(id)).subject || id; } catch {}
+          await sock.sendMessage(CONFIG.dono, {
+            text: `🚨 *Anti-roubo, mestre!* @${String(author).split('@')[0]} me rebaixou no grupo "${nomeGrupoAR}" sem autorização. Me coloca de admin de novo para eu continuar protegendo o grupo.`,
+            mentions: [author],
+          }).catch(() => {});
+          await sock.sendMessage(id, {
+            text: `🛡️ *Anti-roubo:* @${String(author).split('@')[0]} me rebaixou sem autorização. Já avisei meu mestre.`,
+            mentions: [author],
+          }).catch(() => {});
+          return;
+        }
         if (!autorProtegido && (action === 'promote' || action === 'demote')) {
           const alvos = participants.map((p) => jidDoParticipante(p)).filter(Boolean);
           if (alvos.length) {
