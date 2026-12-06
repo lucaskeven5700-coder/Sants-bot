@@ -61,6 +61,8 @@ import {
   textoMenuBrincadeiras,
   textoMenuAluguel,
   textoMenuDownload,
+  textoMenuRpg,
+  textoMenuUtilidades,
   textoMenuDono,
   textoDono,
   comPrefixo,
@@ -103,6 +105,13 @@ import {
   nomePlataforma,
   validarLinkDownload,
 } from './downloads.js';
+import {
+  DESAFIOS, LOJA_RPG, PALAVRAS_FORCA, VERDADES,
+  baixarImagemUrl, buscarAnime, buscarFutebol, buscarSerie, buscarWeb,
+  calcularExpressao, carregarRpg, climaCidade, formatarMoedas,
+  girarSlots, jogadorRpg, letraMusica, nivelRpg, salvarRpg, svgLogo,
+  tabuleiroVelha, textoCarteira, textoForca, traduzirTexto, vencedorVelha,
+} from './extras.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Chave da IA só no aparelho: .env local (não vai para o GitHub).
 carregarArquivoEnvIA(path.join(__dirname, '.env'));
@@ -115,7 +124,7 @@ function carregarConfig() {
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
   // aluguelObrigatorio: quando ligado, grupo só funciona com aluguel ativo.
-  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false };
+  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [] };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -134,6 +143,7 @@ function carregarConfig() {
         grupos: salvo.grupos && typeof salvo.grupos === 'object' ? salvo.grupos : {},
         gruposBanidos: Array.isArray(salvo.gruposBanidos) ? salvo.gruposBanidos : [],
         aluguelObrigatorio: salvo.aluguelObrigatorio === true,
+        lembretes: Array.isArray(salvo.lembretes) ? salvo.lembretes : [],
       };
     }
   } catch {}
@@ -149,6 +159,46 @@ function salvarConfig() {
 }
 let CONFIG = carregarConfig();
 
+// RPG/economia salvo em rpg.json (não vai para o GitHub).
+const CAMINHO_RPG = path.join(__dirname, 'rpg.json');
+let RPG = carregarRpg(CAMINHO_RPG);
+let ultimoSaveRpg = 0;
+function salvarRpgThrottled() {
+  const agora = Date.now();
+  if (agora - ultimoSaveRpg > 10000) {
+    ultimoSaveRpg = agora;
+    salvarRpg(CAMINHO_RPG, RPG);
+  }
+}
+// Jogos e proteções em memória.
+const jogosVelha = new Map();
+const jogosForca = new Map();
+const confessGrupos = new Map();
+const historicoSpam = new Map();
+const cacheMensagens = new Map();
+const ultimoXpPorUsuario = new Map();
+const timersLembretes = new Map();
+function agendarLembretes(sock) {
+  for (const timer of timersLembretes.values()) clearTimeout(timer);
+  timersLembretes.clear();
+  const agora = Date.now();
+  CONFIG.lembretes = (CONFIG.lembretes || []).filter((l) => l && l.quando > agora - 60000);
+  for (const lembrete of CONFIG.lembretes) {
+    const delay = Math.max(0, lembrete.quando - agora);
+    const timer = setTimeout(async () => {
+      try {
+        await sock.sendMessage(lembrete.chatId, {
+          text: `⏰ *Lembrete* @${String(lembrete.remetente).split('@')[0]}: ${lembrete.texto}`,
+          mentions: [lembrete.remetente],
+        });
+      } catch {}
+      CONFIG.lembretes = (CONFIG.lembretes || []).filter((l) => l !== lembrete);
+      salvarConfig();
+    }, delay);
+    timersLembretes.set(lembrete, timer);
+  }
+}
+
 // Configuração de um grupo (cria com padrões se ainda não existe).
 // Garante os campos novos mesmo em grupos salvos antes deles existirem.
 function configGrupo(chatId) {
@@ -161,6 +211,8 @@ function configGrupo(chatId) {
     despedida: false, ia: true,
     antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
     soDono: false, aluguel: null,
+    antidelete: false, antispam: false, antitrava: false,
+    autorespostas: {}, welcomeTexto: null, despedidaTexto: null,
     mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
     atividade: {}, fecharEm: null, abrirEm: null,
   };
@@ -169,6 +221,7 @@ function configGrupo(chatId) {
   }
   if (!Array.isArray(g.mutes)) g.mutes = [];
   if (!Array.isArray(g.blacklist)) g.blacklist = [];
+  if (!g.autorespostas || typeof g.autorespostas !== 'object') g.autorespostas = {};
   return g;
 }
 
@@ -1534,6 +1587,7 @@ async function iniciar() {
       // Reativa as programações de fechar/abrir (!tempo-pg) salvas.
       agendarTempoPg(sock);
       agendarAvisosAluguel(sock);
+      agendarLembretes(sock);
     }
 
     if (connection === 'close') {
@@ -1631,7 +1685,9 @@ async function iniciar() {
           }
           if (novos.length > 0) {
             await sock.sendMessage(id, {
-              text: textoBemVindo(novos, PREFIXO),
+              text: cfg.welcomeTexto
+                ? cfg.welcomeTexto.replace(/@user/g, novos.map((j) => `@${j.split('@')[0]}`).join(' '))
+                : textoBemVindo(novos, PREFIXO),
               mentions: novos,
             });
           }
@@ -1650,11 +1706,45 @@ async function iniciar() {
           } else if (tipo === 'subdona') {
             await sock.sendMessage(id, { text: textoSaidaSubdona(jid), mentions: [jid] });
           } else if (cfg.despedida && (!author || jidsDoParticipante(p).includes(author))) {
-            await sock.sendMessage(id, { text: textoDespedida(jid), mentions: [jid] });
+            await sock.sendMessage(id, {
+              text: cfg.despedidaTexto
+                ? cfg.despedidaTexto.replace(/@user/g, `@${jid.split('@')[0]}`)
+                : textoDespedida(jid),
+              mentions: [jid],
+            });
           }
         }
       }
     } catch {}
+  });
+
+  // Anti-delete: quando alguém apaga uma mensagem num grupo com
+  // !antidelete on, a Sants mostra o que era (texto ou mídia em cache).
+  sock.ev.on('messages.update', async (updates) => {
+    for (const { key, update } of updates || []) {
+      try {
+        if (!key?.remoteJid?.endsWith('@g.us')) continue;
+        if (update?.messageStubType !== 1 && update?.messageStubType !== 'REVOKE') continue;
+        const cfg = configGrupo(key.remoteJid);
+        if (!cfg.antidelete) continue;
+        const salva = cacheMensagens.get(`${key.remoteJid}:${key.id}`);
+        if (!salva) continue;
+        cacheMensagens.delete(`${key.remoteJid}:${key.id}`);
+        const quem = `@${String(salva.remetente).split('@')[0]}`;
+        if (salva.buffer && salva.tipoMidia) {
+          await sock.sendMessage(key.remoteJid, {
+            [salva.tipoMidia]: salva.buffer,
+            caption: `🕵️ ${quem} apagou esta mídia.`,
+            mentions: [salva.remetente],
+          });
+        } else if (salva.texto) {
+          await sock.sendMessage(key.remoteJid, {
+            text: `🕵️ ${quem} apagou esta mensagem:\n\n${salva.texto}`,
+            mentions: [salva.remetente],
+          });
+        }
+      } catch {}
+    }
   });
 
   sock.ev.on('messages.upsert', async ({ messages }) => {
@@ -1742,6 +1832,31 @@ async function iniciar() {
       return;
     }
 
+    // XP do RPG: conversar rende XP (1x por minuto por pessoa).
+    if (texto && Date.now() - (ultimoXpPorUsuario.get(remetente) || 0) > 60000) {
+      ultimoXpPorUsuario.set(remetente, Date.now());
+      jogadorRpg(RPG, remetente).xp += 5;
+      salvarRpgThrottled();
+    }
+    // Cache para o anti-delete (só onde ele está ligado).
+    if (ehGrupoMsg && configGrupo(chatId).antidelete && msg.key.id) {
+      const tipoMidia = msg.message?.imageMessage ? 'image'
+        : msg.message?.videoMessage ? 'video'
+        : msg.message?.audioMessage ? 'audio'
+        : msg.message?.stickerMessage ? 'sticker' : null;
+      let bufferCache = null;
+      if (tipoMidia) {
+        try {
+          bufferCache = await downloadMediaMessage(msg, 'buffer', {});
+          if (bufferCache && bufferCache.length > 20 * 1024 * 1024) bufferCache = null;
+        } catch {}
+      }
+      cacheMensagens.set(`${chatId}:${msg.key.id}`, {
+        remetente, texto, tipoMidia, buffer: bufferCache,
+      });
+      while (cacheMensagens.size > 500) cacheMensagens.delete(cacheMensagens.keys().next().value);
+    }
+
     const apagarAtual = async () => {
       try {
         await sock.sendMessage(chatId, {
@@ -1765,6 +1880,27 @@ async function iniciar() {
       cfgGrupo.atividade[remetente] = (cfgGrupo.atividade[remetente] || 0) + 1;
       salvarConfigThrottled();
       if (!souDonoOuSub) {
+        // Anti-trava: texto gigante é apagado.
+        if (cfgGrupo.antitrava && texto.length > 8000) {
+          await apagarAtual();
+          await avisar(`🧱 @${remetente.split('@')[0]} texto gigante/trava não é permitido aqui.`);
+          return;
+        }
+        // Anti-spam: mais de 7 mensagens em 10 segundos = flood.
+        if (cfgGrupo.antispam) {
+          const chaveSpam = `${chatId}:${remetente}`;
+          const agoraSpam = Date.now();
+          const recentes = (historicoSpam.get(chaveSpam) || []).filter((t) => agoraSpam - t < 10000);
+          recentes.push(agoraSpam);
+          historicoSpam.set(chaveSpam, recentes);
+          if (recentes.length > 7) {
+            await apagarAtual();
+            if (recentes.length === 8) {
+              await avisar(`🚫 @${remetente.split('@')[0]} para de floodar o grupo!`);
+            }
+            return;
+          }
+        }
         // Mute / blacklist: a mensagem é apagada (o bot precisa ser admin).
         if (cfgGrupo.mutes.includes(remetente) || cfgGrupo.blacklist.includes(remetente)) {
           await apagarAtual();
@@ -1934,6 +2070,18 @@ async function iniciar() {
       return;
     }
 
+    // Auto-respostas do grupo (!autoresposta): gatilho no texto.
+    if (!interpretado && texto && ehGrupoMsg) {
+      const respostas = configGrupo(chatId).autorespostas || {};
+      const textoBaixo = texto.toLowerCase();
+      for (const [gatilho, resposta] of Object.entries(respostas)) {
+        if (gatilho && textoBaixo.includes(gatilho)) {
+          await sock.sendMessage(chatId, { text: resposta }, { quoted: msg }).catch(() => {});
+          return;
+        }
+      }
+    }
+
     // Conversa com IA: no privado ela responde; no grupo, só quando é
     // marcada, respondida ou chamada pelo nome. Comando sempre tem
     // prioridade, e o modo só dono / !ia off continuam valendo.
@@ -2081,6 +2229,16 @@ async function iniciar() {
       if (comando === 'menudownload') {
         const mencoesDownload = CONFIG.dono ? [CONFIG.dono] : [];
         await responder(textoMenuDownload(CONFIG.dono, PREFIXO), { mentions: mencoesDownload });
+        return;
+      }
+
+      // !menurpg / !menuutilidades
+      if (comando === 'menurpg') {
+        await responder(textoMenuRpg(CONFIG.dono, PREFIXO), { mentions: CONFIG.dono ? [CONFIG.dono] : [] });
+        return;
+      }
+      if (comando === 'menuutilidades' || comando === 'menuutil') {
+        await responder(textoMenuUtilidades(CONFIG.dono, PREFIXO), { mentions: CONFIG.dono ? [CONFIG.dono] : [] });
         return;
       }
 
@@ -2431,6 +2589,725 @@ async function iniciar() {
           } catch {}
         }
         return;
+      }
+
+      // ---- Pacote completo: RPG, relacionamento, jogos, utilidades e mídia ----
+      const comandosExtras = [
+        'carteira','saldo','perfilrpg','daily','diario','trabalhar','depositar','sacar',
+        'transferir','roubar','rankricos','loja','comprar','inventario','usar','slots',
+        'verdade','desafio','velha','jogada','forca','chute','confess',
+        'namorar','aceitarnamoro','recusarnamoro','relacionamento','casar',
+        'aceitarcasamento','divorcio','terminar','presentear',
+        'tts','traduzir','clima','qr','ocr','calculadora','calc','letra','futebol',
+        'anime','serie','buscar','print','logo','toimg','mp3','efeitoimagem',
+        'efeitoaudio','meme','comprimir',
+      ];
+      if (comandosExtras.includes(comando)) {
+        const eu = jogadorRpg(RPG, remetente);
+        const salvarRpgAgora = () => salvarRpg(CAMINHO_RPG, RPG);
+        const valorArg = (indice = 0) => {
+          const bruto = String(args[indice] || '').toLowerCase();
+          if (bruto === 'tudo' || bruto === 'all') return 'tudo';
+          const n = Number(bruto.replace(/\./g, ''));
+          return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+        };
+        const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const baixarMidiaCitada = async (tipos) => {
+          const mensagem = citada ? { key: msg.key, message: citada } : msg;
+          const conteudo = citada || msg.message;
+          const tipo = tipos.find((t) => conteudo?.[`${t}Message`]);
+          if (!tipo) return null;
+          return { tipo, buffer: await downloadMediaMessage(mensagem, 'buffer', {}) };
+        };
+        const rodarFfmpegBuffer = async (buffer, extIn, extOut, argsFfmpeg) => {
+          const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+          const tmpIn = path.join(__dirname, `.extra-${sufixo}.${extIn}`);
+          const tmpOut = path.join(__dirname, `.extra-${sufixo}.${extOut}`);
+          fs.writeFileSync(tmpIn, buffer);
+          try {
+            await execFileAsync('ffmpeg', ['-y', '-i', tmpIn, ...argsFfmpeg, tmpOut], { timeout: 120000 });
+            return fs.readFileSync(tmpOut);
+          } finally {
+            try { fs.unlinkSync(tmpIn); } catch {}
+            try { fs.unlinkSync(tmpOut); } catch {}
+          }
+        };
+
+        // ----- RPG / economia -----
+        if (['carteira','saldo','perfilrpg'].includes(comando)) {
+          const alvo = extrairAlvo(msg, partes) || remetente;
+          await responder(textoCarteira(jogadorRpg(RPG, alvo), alvo), { mentions: [alvo] });
+          return;
+        }
+        if (comando === 'daily' || comando === 'diario') {
+          const espera = 24 * 60 * 60 * 1000 - (Date.now() - eu.ultimoDaily);
+          if (espera > 0) {
+            await responder(`🎁 Daily já resgatado. Volte em ${Math.ceil(espera / 3600000)}h.`);
+            return;
+          }
+          const premio = 300 + Math.floor(Math.random() * 301);
+          eu.moedas += premio;
+          eu.ultimoDaily = Date.now();
+          salvarRpgAgora();
+          await responder(`🎁 Daily resgatado: +${formatarMoedas(premio)}! Carteira: ${formatarMoedas(eu.moedas)}.`);
+          return;
+        }
+        if (comando === 'trabalhar') {
+          const espera = 60 * 60 * 1000 - (Date.now() - eu.ultimoTrabalho);
+          if (espera > 0) {
+            await responder(`💼 Você já trabalhou. Descanse ${Math.ceil(espera / 60000)} min.`);
+            return;
+          }
+          const empregos = ['entregador de lanterna','caçador de fantasmas','vendedor de figurinhas','programador','entregador de pizza'];
+          const ganho = 80 + Math.floor(Math.random() * 171);
+          eu.moedas += ganho;
+          eu.xp += 20;
+          eu.ultimoTrabalho = Date.now();
+          salvarRpgAgora();
+          await responder(`💼 Você trabalhou como ${empregos[Math.floor(Math.random() * empregos.length)]} e ganhou ${formatarMoedas(ganho)} + 20 XP.`);
+          return;
+        }
+        if (comando === 'depositar' || comando === 'sacar') {
+          let valor = valorArg(0);
+          if (valor === 'tudo') valor = comando === 'depositar' ? eu.moedas : eu.banco;
+          const origem = comando === 'depositar' ? eu.moedas : eu.banco;
+          if (!valor || valor > origem) {
+            await responder(`🏦 Use: !${comando} <valor|tudo>. Você tem ${formatarMoedas(origem)} ${comando === 'depositar' ? 'na carteira' : 'no banco'}.`);
+            return;
+          }
+          if (comando === 'depositar') { eu.moedas -= valor; eu.banco += valor; }
+          else { eu.banco -= valor; eu.moedas += valor; }
+          salvarRpgAgora();
+          await responder(`🏦 Pronto! Carteira: ${formatarMoedas(eu.moedas)} | Banco: ${formatarMoedas(eu.banco)}.`);
+          return;
+        }
+        if (comando === 'transferir') {
+          const alvo = extrairAlvo(msg, partes);
+          const valor = valorArg(args.length - 1);
+          if (!alvo || alvo === remetente || !valor || valor > eu.moedas) {
+            await responder('🪙 Use: !transferir @pessoa <valor> (da sua carteira).');
+            return;
+          }
+          eu.moedas -= valor;
+          jogadorRpg(RPG, alvo).moedas += valor;
+          salvarRpgAgora();
+          await responder(`🪙 Você enviou ${formatarMoedas(valor)} para @${alvo.split('@')[0]}.`, { mentions: [alvo] });
+          return;
+        }
+        if (comando === 'roubar') {
+          const alvo = extrairAlvo(msg, partes);
+          const espera = 2 * 60 * 60 * 1000 - (Date.now() - eu.ultimoRoubo);
+          if (!alvo || alvo === remetente) {
+            await responder('🦹 Use: !roubar @pessoa');
+            return;
+          }
+          if (espera > 0) {
+            await responder(`🦹 A polícia está de olho. Tente em ${Math.ceil(espera / 60000)} min.`);
+            return;
+          }
+          eu.ultimoRoubo = Date.now();
+          const vitima = jogadorRpg(RPG, alvo);
+          if (Math.random() < 0.45 && vitima.moedas > 0) {
+            const roubado = Math.max(1, Math.floor(vitima.moedas * (0.1 + Math.random() * 0.2)));
+            vitima.moedas -= roubado;
+            eu.moedas += roubado;
+            salvarRpgAgora();
+            await responder(`🦹 Você roubou ${formatarMoedas(roubado)} de @${alvo.split('@')[0]}!`, { mentions: [alvo] });
+          } else {
+            const multa = Math.min(eu.moedas, 50 + Math.floor(Math.random() * 101));
+            eu.moedas -= multa;
+            salvarRpgAgora();
+            await responder(`🚨 Você foi pego tentando roubar @${alvo.split('@')[0]} e pagou ${formatarMoedas(multa)} de multa.`, { mentions: [alvo] });
+          }
+          return;
+        }
+        if (comando === 'rankricos') {
+          const lista = Object.entries(RPG)
+            .map(([jid, j]) => ({ jid, total: (j.moedas || 0) + (j.banco || 0) }))
+            .sort((a, b) => b.total - a.total)
+            .slice(0, 10);
+          await responder(
+            `🏆 *Top ricos:*\n${lista.map((item, i) => `${i + 1}º @${item.jid.split('@')[0]} — ${formatarMoedas(item.total)}`).join('\n') || 'Ninguém ainda.'}`,
+            { mentions: lista.map((i) => i.jid) },
+          );
+          return;
+        }
+        if (comando === 'loja') {
+          await responder(`🛒 *Loja da Sants:*\n${Object.entries(LOJA_RPG).map(([id, item]) => `• ${item.nome} (!comprar ${id}) — ${formatarMoedas(item.preco)}\n  ${item.descricao}`).join('\n')}`);
+          return;
+        }
+        if (comando === 'comprar') {
+          const id = (args[0] || '').toLowerCase();
+          const item = LOJA_RPG[id];
+          if (!item || eu.moedas < item.preco) {
+            await responder(item ? `🛒 Faltam moedas. ${item.nome} custa ${formatarMoedas(item.preco)}.` : '🛒 Veja os itens com !loja');
+            return;
+          }
+          eu.moedas -= item.preco;
+          eu.inventario[id] = (eu.inventario[id] || 0) + 1;
+          salvarRpgAgora();
+          await responder(`🛒 Você comprou ${item.nome}! Veja com !inventario`);
+          return;
+        }
+        if (comando === 'inventario') {
+          const itens = Object.entries(eu.inventario || {}).filter(([, q]) => q > 0);
+          await responder(itens.length
+            ? `🎒 *Seu inventário:*\n${itens.map(([id, q]) => `• ${LOJA_RPG[id]?.nome || id} x${q}`).join('\n')}`
+            : '🎒 Inventário vazio. Veja a !loja');
+          return;
+        }
+        if (comando === 'usar') {
+          const id = (args[0] || '').toLowerCase();
+          if (!LOJA_RPG[id] || !(eu.inventario[id] > 0)) {
+            await responder('🎒 Você não tem esse item. Veja !inventario');
+            return;
+          }
+          eu.inventario[id] -= 1;
+          if (id === 'pocao') eu.xp += 100;
+          salvarRpgAgora();
+          await responder(id === 'pocao' ? `🧪 Poção usada: +100 XP! Level ${nivelRpg(eu.xp)}.` : `✨ Você usou ${LOJA_RPG[id].nome}.`);
+          return;
+        }
+        if (comando === 'slots') {
+          const aposta = valorArg(0);
+          if (!aposta || aposta > eu.moedas) {
+            await responder('🎰 Use: !slots <aposta> (moedas da carteira).');
+            return;
+          }
+          eu.moedas -= aposta;
+          const { rolos, premio } = girarSlots(aposta);
+          eu.moedas += premio;
+          salvarRpgAgora();
+          await responder(`🎰 ${rolos.join(' | ')}\n${premio ? `🎉 Você ganhou ${formatarMoedas(premio)}!` : '😢 Não foi dessa vez.'} Carteira: ${formatarMoedas(eu.moedas)}.`);
+          return;
+        }
+
+        // ----- Relacionamento -----
+        if (comando === 'namorar') {
+          const alvo = extrairAlvo(msg, partes);
+          if (!alvo || alvo === remetente) {
+            await responder('💘 Use: !namorar @pessoa');
+            return;
+          }
+          if (eu.relacionamento) {
+            await responder('💘 Você já está em um relacionamento. Termine antes com !terminar ou !divorcio.');
+            return;
+          }
+          const outro = jogadorRpg(RPG, alvo);
+          if (outro.relacionamento) {
+            await responder(`💔 @${alvo.split('@')[0]} já está em um relacionamento.`, { mentions: [alvo] });
+            return;
+          }
+          outro.pedidoNamoroDe = remetente;
+          salvarRpgAgora();
+          await responder(`💘 @${remetente.split('@')[0]} pediu @${alvo.split('@')[0]} em namoro!\n@${alvo.split('@')[0]}, responda com !aceitarnamoro ou !recusarnamoro.`, { mentions: [remetente, alvo] });
+          return;
+        }
+        if (comando === 'aceitarnamoro' || comando === 'recusarnamoro') {
+          const quemPediu = eu.pedidoNamoroDe;
+          if (!quemPediu) {
+            await responder('💘 Nenhum pedido de namoro esperando por você.');
+            return;
+          }
+          eu.pedidoNamoroDe = null;
+          if (comando === 'recusarnamoro') {
+            salvarRpgAgora();
+            await responder(`💔 @${remetente.split('@')[0]} recusou o pedido de @${quemPediu.split('@')[0]}.`, { mentions: [remetente, quemPediu] });
+            return;
+          }
+          const outro = jogadorRpg(RPG, quemPediu);
+          if (eu.relacionamento || outro.relacionamento) {
+            salvarRpgAgora();
+            await responder('💔 Alguém já entrou em outro relacionamento.');
+            return;
+          }
+          const desde = Date.now();
+          eu.relacionamento = { parceiro: quemPediu, tipo: 'namoro', desde };
+          outro.relacionamento = { parceiro: remetente, tipo: 'namoro', desde };
+          salvarRpgAgora();
+          await responder(`💘 Agora é oficial: @${quemPediu.split('@')[0]} e @${remetente.split('@')[0]} estão namorando! 👻`, { mentions: [quemPediu, remetente] });
+          return;
+        }
+        if (comando === 'relacionamento') {
+          const alvo = extrairAlvo(msg, partes) || remetente;
+          const jogador = jogadorRpg(RPG, alvo);
+          if (!jogador.relacionamento) {
+            await responder(`💍 @${alvo.split('@')[0]} está solteiro(a).`, { mentions: [alvo] });
+            return;
+          }
+          const dias = Math.floor((Date.now() - jogador.relacionamento.desde) / 86400000);
+          const tipo = jogador.relacionamento.tipo === 'casamento' ? '💍 Casado(a)' : '💘 Namorando';
+          await responder(
+            `${tipo} com @${String(jogador.relacionamento.parceiro).split('@')[0]}\n⏳ Juntos há ${dias} dia(s), desde ${new Date(jogador.relacionamento.desde).toLocaleDateString('pt-BR')}.`,
+            { mentions: [alvo, jogador.relacionamento.parceiro] },
+          );
+          return;
+        }
+        if (comando === 'casar') {
+          const alvo = extrairAlvo(msg, partes);
+          if (!alvo || eu.relacionamento?.parceiro !== alvo || eu.relacionamento?.tipo !== 'namoro') {
+            await responder('💍 Para casar, vocês precisam estar namorando. Use !namorar @pessoa primeiro.');
+            return;
+          }
+          jogadorRpg(RPG, alvo).pedidoCasamentoDe = remetente;
+          salvarRpgAgora();
+          await responder(`💍 @${remetente.split('@')[0]} pediu @${alvo.split('@')[0]} em casamento!\n@${alvo.split('@')[0]}, responda com !aceitarcasamento.`, { mentions: [remetente, alvo] });
+          return;
+        }
+        if (comando === 'aceitarcasamento') {
+          const quemPediu = eu.pedidoCasamentoDe;
+          if (!quemPediu || eu.relacionamento?.parceiro !== quemPediu) {
+            await responder('💍 Nenhum pedido de casamento esperando por você.');
+            return;
+          }
+          eu.pedidoCasamentoDe = null;
+          eu.relacionamento.tipo = 'casamento';
+          jogadorRpg(RPG, quemPediu).relacionamento.tipo = 'casamento';
+          salvarRpgAgora();
+          await responder(`💍 Casados! @${quemPediu.split('@')[0]} e @${remetente.split('@')[0]} agora são marido e mulher no grupo. 👻`, { mentions: [quemPediu, remetente] });
+          return;
+        }
+        if (comando === 'terminar' || comando === 'divorcio') {
+          if (!eu.relacionamento) {
+            await responder('💔 Você não está em um relacionamento.');
+            return;
+          }
+          const parceiro = eu.relacionamento.parceiro;
+          const tipo = eu.relacionamento.tipo;
+          if (comando === 'terminar' && tipo === 'casamento') {
+            await responder('💍 Vocês são casados. Para separar, use !divorcio.');
+            return;
+          }
+          eu.relacionamento = null;
+          const outro = jogadorRpg(RPG, parceiro);
+          if (outro.relacionamento?.parceiro === remetente) outro.relacionamento = null;
+          salvarRpgAgora();
+          await responder(`💔 @${remetente.split('@')[0]} e @${String(parceiro).split('@')[0]} ${tipo === 'casamento' ? 'se divorciaram' : 'terminaram o namoro'}.`, { mentions: [remetente, parceiro] });
+          return;
+        }
+        if (comando === 'presentear') {
+          const valor = valorArg(0);
+          if (!eu.relacionamento || !valor || valor > eu.moedas) {
+            await responder('🎁 Use: !presentear <moedas> (para seu par, da sua carteira).');
+            return;
+          }
+          const parceiro = eu.relacionamento.parceiro;
+          eu.moedas -= valor;
+          jogadorRpg(RPG, parceiro).moedas += valor;
+          salvarRpgAgora();
+          await responder(`🎁 @${remetente.split('@')[0]} presenteou @${String(parceiro).split('@')[0]} com ${formatarMoedas(valor)}! 💘`, { mentions: [remetente, parceiro] });
+          return;
+        }
+
+        // ----- Jogos sociais -----
+        if (comando === 'verdade' || comando === 'desafio') {
+          const lista = comando === 'verdade' ? VERDADES : DESAFIOS;
+          await responder(`${comando === 'verdade' ? '🤔 Verdade' : '😈 Desafio'}: ${lista[Math.floor(Math.random() * lista.length)]}`);
+          return;
+        }
+        if (comando === 'velha') {
+          const alvo = extrairAlvo(msg, partes);
+          if (!alvo || alvo === remetente) {
+            await responder('❌⭕ Use: !velha @pessoa');
+            return;
+          }
+          jogosVelha.set(chatId, { casas: Array(9).fill(null), jogadores: [remetente, alvo], vez: 0 });
+          await responder(`❌⭕ Jogo da velha: @${remetente.split('@')[0]} (❌) x @${alvo.split('@')[0]} (⭕)\n${tabuleiroVelha(Array(9).fill(null))}\nVez de @${remetente.split('@')[0]}: !jogada <1-9>`, { mentions: [remetente, alvo] });
+          return;
+        }
+        if (comando === 'jogada') {
+          const jogo = jogosVelha.get(chatId);
+          const posicao = Number(args[0]) - 1;
+          if (!jogo || jogo.jogadores[jogo.vez] !== remetente || !(posicao >= 0 && posicao < 9) || jogo.casas[posicao]) {
+            await responder('❌⭕ Não é sua vez, a casa está ocupada ou não há jogo. Comece com !velha @pessoa');
+            return;
+          }
+          jogo.casas[posicao] = jogo.vez === 0 ? '❌' : '⭕';
+          const vencedor = vencedorVelha(jogo.casas);
+          if (vencedor) {
+            jogosVelha.delete(chatId);
+            if (vencedor !== 'empate') {
+              const ganhador = jogo.jogadores[vencedor === '❌' ? 0 : 1];
+              jogadorRpg(RPG, ganhador).moedas += 100;
+              jogadorRpg(RPG, ganhador).xp += 30;
+              salvarRpgAgora();
+              await responder(`${tabuleiroVelha(jogo.casas)}\n🏆 @${ganhador.split('@')[0]} venceu e ganhou 100 moedas + 30 XP!`, { mentions: [ganhador] });
+            } else {
+              await responder(`${tabuleiroVelha(jogo.casas)}\n🤝 Empate!`);
+            }
+            return;
+          }
+          jogo.vez = jogo.vez === 0 ? 1 : 0;
+          await responder(`${tabuleiroVelha(jogo.casas)}\nVez de @${jogo.jogadores[jogo.vez].split('@')[0]}: !jogada <1-9>`, { mentions: [jogo.jogadores[jogo.vez]] });
+          return;
+        }
+        if (comando === 'forca') {
+          const palavra = PALAVRAS_FORCA[Math.floor(Math.random() * PALAVRAS_FORCA.length)];
+          jogosForca.set(chatId, { palavra, acertos: [], erradas: [], erros: 0 });
+          await responder(`${textoForca(jogosForca.get(chatId))}\nChute uma letra: !chute <a>`);
+          return;
+        }
+        if (comando === 'chute') {
+          const jogo = jogosForca.get(chatId);
+          const letra = String(args[0] || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          if (!jogo || !/^[a-z]$/.test(letra)) {
+            await responder('🎯 Comece com !forca e chute com !chute <letra>.');
+            return;
+          }
+          if (jogo.palavra.includes(letra)) {
+            if (!jogo.acertos.includes(letra)) jogo.acertos.push(letra);
+          } else if (!jogo.erradas.includes(letra)) {
+            jogo.erradas.push(letra);
+            jogo.erros += 1;
+          }
+          if (jogo.palavra.split('').every((l) => jogo.acertos.includes(l))) {
+            jogosForca.delete(chatId);
+            eu.moedas += 100;
+            eu.xp += 30;
+            salvarRpgAgora();
+            await responder(`🎉 Você acertou: *${jogo.palavra.toUpperCase()}*! +100 moedas e +30 XP.`);
+            return;
+          }
+          if (jogo.erros >= 6) {
+            jogosForca.delete(chatId);
+            await responder(`💀 Fim de jogo! A palavra era *${jogo.palavra.toUpperCase()}*.`);
+            return;
+          }
+          await responder(`${textoForca(jogo)}\nChute outra: !chute <letra>`);
+          return;
+        }
+        if (comando === 'confess') {
+          if (ehGrupo(chatId)) {
+            await responder('🤫 Para ser anônimo, use !confess no privado comigo.');
+            return;
+          }
+          const numero = Number(args[0]);
+          const textoConfess = args.slice(1).join(' ').trim();
+          const gruposSalvos = confessGrupos.get(remetente);
+          if (gruposSalvos && Number.isInteger(numero) && gruposSalvos[numero - 1] && textoConfess) {
+            const destino = gruposSalvos[numero - 1];
+            await sock.sendMessage(destino.id, { text: `🤫 *Confissão anônima:*\n\n${textoConfess.slice(0, 1000)}` });
+            await responder(`🤫 Confissão enviada para ${destino.nome}, sem seu nome.`);
+            return;
+          }
+          try {
+            const grupos = await sock.groupFetchAllParticipating();
+            const lista = Object.values(grupos).map((g) => ({ id: g.id, nome: g.subject || g.id }));
+            confessGrupos.set(remetente, lista);
+            await responder(`🤫 *Confissão anônima*\nEscolha o grupo:\n${lista.map((g, i) => `${i + 1}. ${g.nome}`).join('\n')}\n\nDepois: !confess <número> <sua confissão>`);
+          } catch {
+            await responder('⚠️ Não consegui listar os grupos agora.');
+          }
+          return;
+        }
+
+        // ----- Utilidades -----
+        if (comando === 'tts') {
+          const textoTts = args.join(' ').trim().slice(0, 200);
+          if (!textoTts) {
+            await responder('🔊 Use: !tts <texto>');
+            return;
+          }
+          try {
+            const audio = await baixarImagemUrl(`https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=pt-BR&q=${encodeURIComponent(textoTts)}`);
+            await sock.sendMessage(chatId, { audio, mimetype: 'audio/mpeg', ptt: true }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui gerar o áudio agora.');
+          }
+          return;
+        }
+        if (comando === 'traduzir') {
+          const idioma = (args[0] || 'en').toLowerCase();
+          const textoTraduzir = args.slice(1).join(' ').trim();
+          if (!textoTraduzir) {
+            await responder('🌐 Use: !traduzir <idioma> <texto>\nEx.: !traduzir en bom dia');
+            return;
+          }
+          try {
+            const traducao = await traduzirTexto(textoTraduzir, idioma);
+            await responder(traducao ? `🌐 ${traducao}` : '⚠️ Não consegui traduzir.');
+          } catch {
+            await responder('⚠️ Não consegui traduzir agora.');
+          }
+          return;
+        }
+        if (comando === 'clima') {
+          const cidade = args.join(' ').trim();
+          if (!cidade) {
+            await responder('🌤️ Use: !clima <cidade>');
+            return;
+          }
+          try {
+            await responder(`🌤️ ${await climaCidade(cidade)}`);
+          } catch {
+            await responder('⚠️ Não achei o clima dessa cidade.');
+          }
+          return;
+        }
+        if (comando === 'qr') {
+          const conteudo = args.join(' ').trim();
+          if (!conteudo) {
+            await responder('📱 Use: !qr <texto ou link>');
+            return;
+          }
+          try {
+            const imagem = await baixarImagemUrl(`https://api.qrserver.com/v1/create-qr-code/?size=600x600&data=${encodeURIComponent(conteudo)}`);
+            await sock.sendMessage(chatId, { image: imagem, caption: '📱 QR Code gerado pela Sants 👻' }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui gerar o QR Code.');
+          }
+          return;
+        }
+        if (comando === 'ocr') {
+          const midia = await baixarMidiaCitada(['image']);
+          if (!midia) {
+            await responder('🔎 Responda uma imagem com !ocr para eu ler o texto dela.');
+            return;
+          }
+          try {
+            const form = new FormData();
+            form.append('apikey', 'helloworld');
+            form.append('language', 'por');
+            form.append('base64Image', `data:image/jpeg;base64,${midia.buffer.toString('base64')}`);
+            const res = await fetch('https://api.ocr.space/parse/image', {
+              method: 'POST', body: form, signal: AbortSignal.timeout(30000),
+            });
+            const dados = await res.json();
+            const textoOcr = dados?.ParsedResults?.[0]?.ParsedText?.trim();
+            await responder(textoOcr ? `🔎 *Texto da imagem:*\n\n${textoOcr.slice(0, 2000)}` : '🔎 Não achei texto nessa imagem.');
+          } catch {
+            await responder('⚠️ Não consegui ler a imagem agora.');
+          }
+          return;
+        }
+        if (comando === 'calculadora' || comando === 'calc') {
+          const resultado = calcularExpressao(args.join(' '));
+          await responder(resultado === null ? '🧮 Use: !calculadora <conta>\nEx.: !calculadora 12*8+5' : `🧮 Resultado: *${resultado}*`);
+          return;
+        }
+        if (comando === 'letra') {
+          const [artista, musica] = args.join(' ').split('-').map((t) => t.trim());
+          if (!artista || !musica) {
+            await responder('🎵 Use: !letra <artista> - <música>');
+            return;
+          }
+          try {
+            const letra = await letraMusica(artista, musica);
+            await responder(letra ? `🎵 *${musica} — ${artista}*\n\n${letra.slice(0, 3500)}` : '🎵 Não achei essa letra.');
+          } catch {
+            await responder('🎵 Não achei essa letra.');
+          }
+          return;
+        }
+        if (comando === 'futebol') {
+          const time = args.join(' ').trim();
+          if (!time) {
+            await responder('⚽ Use: !futebol <time>');
+            return;
+          }
+          try {
+            const dados = await buscarFutebol(time);
+            if (!dados) {
+              await responder('⚽ Não achei esse time.');
+              return;
+            }
+            const textoFutebol = `⚽ *${dados.nome}*\n🏆 Liga: ${dados.liga || '-'}\n🏟️ Estádio: ${dados.estadio || '-'}${dados.proximo ? `\n📅 Próximo jogo: ${dados.proximo}` : ''}`;
+            if (dados.imagem) {
+              const imagem = await baixarImagemUrl(dados.imagem).catch(() => null);
+              if (imagem) {
+                await sock.sendMessage(chatId, { image: imagem, caption: textoFutebol }, { quoted: msg });
+                return;
+              }
+            }
+            await responder(textoFutebol);
+          } catch {
+            await responder('⚽ Não consegui buscar o time agora.');
+          }
+          return;
+        }
+        if (comando === 'anime' || comando === 'serie') {
+          const nome = args.join(' ').trim();
+          if (!nome) {
+            await responder(`🎬 Use: !${comando} <nome>`);
+            return;
+          }
+          try {
+            const dados = comando === 'anime' ? await buscarAnime(nome) : await buscarSerie(nome);
+            if (!dados) {
+              await responder('🎬 Não achei nada com esse nome.');
+              return;
+            }
+            const textoBusca = `🎬 *${dados.titulo}*${dados.nota ? ` — ⭐ ${dados.nota}` : ''}${dados.episodios ? `\n📺 ${dados.episodios} episódios` : ''}${dados.generos ? `\n🎭 ${dados.generos}` : ''}${dados.sinopse ? `\n\n${dados.sinopse}` : ''}`;
+            if (dados.imagem) {
+              const imagem = await baixarImagemUrl(dados.imagem).catch(() => null);
+              if (imagem) {
+                await sock.sendMessage(chatId, { image: imagem, caption: textoBusca }, { quoted: msg });
+                return;
+              }
+            }
+            await responder(textoBusca);
+          } catch {
+            await responder('🎬 Não consegui buscar agora.');
+          }
+          return;
+        }
+        if (comando === 'buscar') {
+          const termo = args.join(' ').trim();
+          if (!termo) {
+            await responder('🔎 Use: !buscar <termo>');
+            return;
+          }
+          try {
+            const resultado = await buscarWeb(termo);
+            await responder(resultado ? `🔎 *${termo}*\n\n${resultado}` : '🔎 Não achei um resumo para isso.');
+          } catch {
+            await responder('🔎 Não consegui buscar agora.');
+          }
+          return;
+        }
+        if (comando === 'print') {
+          const url = args.find((a) => /^https?:\/\//i.test(a));
+          if (!url) {
+            await responder('🖥️ Use: !print <link do site>');
+            return;
+          }
+          try {
+            const imagem = await baixarImagemUrl(`https://image.thum.io/get/width/1000/${url}`);
+            await sock.sendMessage(chatId, { image: imagem, caption: `🖥️ Print de ${url}` }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui tirar print desse site.');
+          }
+          return;
+        }
+
+        // ----- Logos e edição de mídia -----
+        if (comando === 'logo') {
+          const estilo = Number(args[args.length - 1]);
+          const textoLogo = (Number.isInteger(estilo) && estilo >= 1 && estilo <= 4 ? args.slice(0, -1) : args).join(' ').trim();
+          if (!textoLogo) {
+            await responder('🎨 Use: !logo <texto> [estilo 1-4]');
+            return;
+          }
+          try {
+            const { default: sharp } = await import('sharp');
+            const imagem = await sharp(Buffer.from(svgLogo(textoLogo, estilo || 1))).png().toBuffer();
+            await sock.sendMessage(chatId, { image: imagem, caption: '🎨 Logo criada pela Sants 👻' }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui criar a logo. Confira se o sharp está instalado (npm install sharp).');
+          }
+          return;
+        }
+        if (comando === 'toimg') {
+          const midia = await baixarMidiaCitada(['sticker']);
+          if (!midia) {
+            await responder('🖼️ Responda uma figurinha com !toimg.');
+            return;
+          }
+          try {
+            const imagem = await rodarFfmpegBuffer(midia.buffer, 'webp', 'png', ['-vframes', '1']);
+            await sock.sendMessage(chatId, { image: imagem, caption: '🖼️ Figurinha virada imagem 👻' }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui converter essa figurinha.');
+          }
+          return;
+        }
+        if (comando === 'mp3') {
+          const midia = await baixarMidiaCitada(['video', 'audio']);
+          if (!midia) {
+            await responder('🎵 Responda um vídeo ou áudio com !mp3.');
+            return;
+          }
+          try {
+            const audio = await rodarFfmpegBuffer(midia.buffer, midia.tipo === 'video' ? 'mp4' : 'ogg', 'mp3', ['-vn', '-codec:a', 'libmp3lame', '-q:a', '4']);
+            await sock.sendMessage(chatId, { audio, mimetype: 'audio/mpeg', fileName: 'sants.mp3' }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui converter para mp3.');
+          }
+          return;
+        }
+        if (comando === 'efeitoimagem') {
+          const efeito = (args[0] || '').toLowerCase();
+          const filtros = {
+            pb: 'format=gray', sepia: 'colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131',
+            blur: 'boxblur=8:2', inverter: 'negate', espelho: 'hflip',
+          };
+          const midia = await baixarMidiaCitada(['image']);
+          if (!filtros[efeito] || !midia) {
+            await responder('🎨 Responda uma imagem com !efeitoimagem <pb|sepia|blur|inverter|espelho>');
+            return;
+          }
+          try {
+            const imagem = await rodarFfmpegBuffer(midia.buffer, 'jpg', 'jpg', ['-vf', filtros[efeito], '-vframes', '1']);
+            await sock.sendMessage(chatId, { image: imagem, caption: `🎨 Efeito ${efeito} aplicado 👻` }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui aplicar o efeito.');
+          }
+          return;
+        }
+        if (comando === 'efeitoaudio') {
+          const efeito = (args[0] || '').toLowerCase();
+          const filtros = {
+            grave: 'asetrate=44100*0.7,aresample=44100',
+            agudo: 'asetrate=44100*1.4,aresample=44100',
+            robo: 'afftfilt=real=\'hypot(re,im)*sin(0)\':imag=\'hypot(re,im)*cos(0)\':win_size=512:overlap=0.75',
+            eco: 'aecho=0.8:0.9:1000:0.3',
+          };
+          const midia = await baixarMidiaCitada(['audio', 'video']);
+          if (!filtros[efeito] || !midia) {
+            await responder('🎧 Responda um áudio com !efeitoaudio <grave|agudo|robo|eco>');
+            return;
+          }
+          try {
+            const audio = await rodarFfmpegBuffer(midia.buffer, midia.tipo === 'video' ? 'mp4' : 'ogg', 'mp3', ['-vn', '-af', filtros[efeito]]);
+            await sock.sendMessage(chatId, { audio, mimetype: 'audio/mpeg', ptt: true }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui aplicar o efeito no áudio.');
+          }
+          return;
+        }
+        if (comando === 'meme') {
+          const [cima, baixo] = args.join(' ').split('|').map((t) => t.trim());
+          const midia = await baixarMidiaCitada(['image']);
+          if (!cima || !midia) {
+            await responder('😂 Responda uma imagem com !meme <texto de cima> | <texto de baixo>');
+            return;
+          }
+          try {
+            const { default: sharp } = await import('sharp');
+            const meta = await sharp(midia.buffer).metadata();
+            const largura = meta.width || 800;
+            const altura = meta.height || 800;
+            const escapar = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').toUpperCase().slice(0, 60);
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${largura}" height="${altura}">
+              <text x="50%" y="8%" text-anchor="middle" font-family="Arial Black, Arial" font-size="${Math.max(28, largura / 14)}" font-weight="900" fill="white" stroke="black" stroke-width="3">${escapar(cima)}</text>
+              <text x="50%" y="96%" text-anchor="middle" font-family="Arial Black, Arial" font-size="${Math.max(28, largura / 14)}" font-weight="900" fill="white" stroke="black" stroke-width="3">${escapar(baixo)}</text>
+            </svg>`;
+            const imagem = await sharp(midia.buffer).composite([{ input: Buffer.from(svg) }]).jpeg().toBuffer();
+            await sock.sendMessage(chatId, { image: imagem, caption: '😂 Meme criado pela Sants 👻' }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui criar o meme.');
+          }
+          return;
+        }
+        if (comando === 'comprimir') {
+          const midia = await baixarMidiaCitada(['image', 'video']);
+          if (!midia) {
+            await responder('🗜️ Responda uma imagem ou vídeo com !comprimir.');
+            return;
+          }
+          try {
+            if (midia.tipo === 'image') {
+              const imagem = await rodarFfmpegBuffer(midia.buffer, 'jpg', 'jpg', ['-vf', 'scale=iw/2:ih/2', '-q:v', '8', '-vframes', '1']);
+              await sock.sendMessage(chatId, { image: imagem, caption: `🗜️ Comprimida: ${(midia.buffer.length / 1024).toFixed(0)} KB → ${(imagem.length / 1024).toFixed(0)} KB` }, { quoted: msg });
+            } else {
+              const video = await rodarFfmpegBuffer(midia.buffer, 'mp4', 'mp4', ['-vf', 'scale=640:-2', '-c:v', 'libx264', '-crf', '32', '-preset', 'veryfast', '-c:a', 'aac', '-b:a', '64k']);
+              await sock.sendMessage(chatId, { video, mimetype: 'video/mp4', caption: `🗜️ Comprimido: ${(midia.buffer.length / 1048576).toFixed(1)} MB → ${(video.length / 1048576).toFixed(1)} MB` }, { quoted: msg });
+            }
+          } catch {
+            await responder('⚠️ Não consegui comprimir essa mídia.');
+          }
+          return;
+        }
       }
 
       // !roll / !waifu — sorteia uma waifu para a conversa (com cooldown).
@@ -2952,6 +3829,114 @@ async function iniciar() {
         await toggleGrupo('antiviewonce', 'Anti view-once', 'views');
         return;
       }
+      if (comando === 'antidelete') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antidelete', 'Anti-delete', 'antidelete');
+        return;
+      }
+      if (comando === 'antispam') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antispam', 'Anti-spam', 'antispam');
+        return;
+      }
+      if (comando === 'antitrava') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antitrava', 'Anti-trava', 'antitrava');
+        return;
+      }
+
+      // !autoresposta add gatilho | resposta / lista / del gatilho
+      if (comando === 'autoresposta') {
+        if (!(await exigeAdminGrupo())) return;
+        const cfg = configGrupo(chatId);
+        const sub = (args[0] || '').toLowerCase();
+        if (sub === 'lista') {
+          const itens = Object.entries(cfg.autorespostas || {});
+          await responder(itens.length
+            ? `🤖 *Auto-respostas (${itens.length}):*\n${itens.map(([g, r]) => `• "${g}" → ${r}`).join('\n')}`
+            : '🤖 Nenhuma auto-resposta neste grupo. Crie com !autoresposta add gatilho | resposta');
+          return;
+        }
+        if (sub === 'add') {
+          const [gatilho, resposta] = args.slice(1).join(' ').split('|').map((t) => t.trim());
+          if (!gatilho || !resposta) {
+            await responder('🤖 Use: !autoresposta add gatilho | resposta\nEx.: !autoresposta add bom dia | Bom dia, grupo! 👻');
+            return;
+          }
+          cfg.autorespostas[gatilho.toLowerCase()] = resposta;
+          salvarConfig();
+          await responder(`✅ Auto-resposta criada: quando falarem "${gatilho}", eu respondo.`);
+          return;
+        }
+        if (sub === 'del' || sub === 'remover') {
+          const gatilho = args.slice(1).join(' ').trim().toLowerCase();
+          if (!gatilho || !(gatilho in cfg.autorespostas)) {
+            await responder('🤖 Não achei essa auto-resposta. Veja com !autoresposta lista');
+            return;
+          }
+          delete cfg.autorespostas[gatilho];
+          salvarConfig();
+          await responder('✅ Auto-resposta removida.');
+          return;
+        }
+        await responder('🤖 Use: !autoresposta add gatilho | resposta, !autoresposta lista ou !autoresposta del gatilho');
+        return;
+      }
+
+      // !setwelcome / !setdespedida — texto personalizado (use @user).
+      if (comando === 'setwelcome' || comando === 'setdespedida') {
+        if (!(await exigeAdminGrupo())) return;
+        const textoNovo = args.join(' ').trim();
+        const cfg = configGrupo(chatId);
+        if (!textoNovo || textoNovo.toLowerCase() === 'off') {
+          if (comando === 'setwelcome') cfg.welcomeTexto = null;
+          else cfg.despedidaTexto = null;
+          salvarConfig();
+          await responder('✅ Texto personalizado removido. Voltou o padrão da Sants.');
+          return;
+        }
+        if (comando === 'setwelcome') { cfg.welcomeTexto = textoNovo; cfg.welcome = true; }
+        else { cfg.despedidaTexto = textoNovo; cfg.despedida = true; }
+        salvarConfig();
+        await responder('✅ Texto salvo! Use @user onde quer marcar a pessoa.');
+        return;
+      }
+
+      // !enquete pergunta | opção 1 | opção 2
+      if (comando === 'enquete') {
+        const partesEnquete = args.join(' ').split('|').map((t) => t.trim()).filter(Boolean);
+        if (partesEnquete.length < 3 || partesEnquete.length > 13) {
+          await responder('📊 Use: !enquete pergunta | opção 1 | opção 2');
+          return;
+        }
+        try {
+          await sock.sendMessage(chatId, {
+            poll: { name: partesEnquete[0], values: partesEnquete.slice(1), selectableCount: 1 },
+          }, { quoted: msg });
+        } catch {
+          await responder('⚠️ Não consegui criar a enquete.');
+        }
+        return;
+      }
+
+      // !lembrete <minutos> <texto>
+      if (comando === 'lembrete') {
+        const minutos = Number(args[0]);
+        const textoLembrete = args.slice(1).join(' ').trim();
+        if (!Number.isFinite(minutos) || minutos < 1 || minutos > 10080 || !textoLembrete) {
+          await responder('⏰ Use: !lembrete <minutos> <texto>\nEx.: !lembrete 30 beber água');
+          return;
+        }
+        if (!Array.isArray(CONFIG.lembretes)) CONFIG.lembretes = [];
+        CONFIG.lembretes.push({
+          chatId, remetente, texto: textoLembrete,
+          quando: Date.now() + minutos * 60000,
+        });
+        salvarConfig();
+        agendarLembretes(sock);
+        await responder(`⏰ Lembrete marcado para daqui a ${minutos} minuto(s).`);
+        return;
+      }
 
       // !cooldown <segundos> — intervalo entre comandos por pessoa.
       if (comando === 'cooldown') {
@@ -2982,6 +3967,9 @@ async function iniciar() {
             `👻 Anti-fantasma: ${sim(g.antifantasma)}\n` +
             `🤬 Anti-palavrão: ${sim(g.antipalavrao)}\n` +
             `👁️ Anti view-once: ${sim(g.antiviewonce)}\n` +
+            `🕵️ Anti-delete: ${sim(g.antidelete)}\n` +
+            `🚫 Anti-spam: ${sim(g.antispam)}\n` +
+            `🧱 Anti-trava: ${sim(g.antitrava)}\n` +
             `🖼️ Autofigu: ${sim(g.autofigu)}\n` +
             `👋 Boas-vindas: ${sim(g.welcome)}\n` +
             `👋 Despedida: ${sim(g.despedida)}\n` +

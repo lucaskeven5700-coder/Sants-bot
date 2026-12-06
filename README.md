@@ -15,7 +15,7 @@ Inspiração (conceitos, não cópia de código):
 
 Prefixo: `!`
 
-O `!menu` é o índice: `!menuadm` (admin do grupo), `!brincadeiras` (jogos, rankings e medidores) e `!menudono` (dono do bot). Cada submenu lista os comandos com a descrição.
+O `!menu` é o índice: `!menuadm` (admin do grupo), `!brincadeiras` (jogos, rankings e medidores), `!menudono` (dono do bot), `!menualuguel`, `!menudownload`, `!menurpg` (economia e relacionamento) e `!menuutilidades`. Cada submenu lista os comandos com a descrição.
 
 ### 🌸 Waifu / Anime (estilo Nazuna)
 
@@ -93,6 +93,13 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 | Comando | O que faz |
 | --- | --- |
 | `!antilink on/off` | Apaga mensagem com link |
+| `!antidelete on/off` | Mostra mensagem apagada no grupo |
+| `!antispam on/off` | Segura flood de mensagens |
+| `!antitrava on/off` | Apaga texto gigante/trava |
+| `!autoresposta add gatilho \| resposta` | Resposta automática do grupo (admins) |
+| `!setwelcome <texto>` / `!setdespedida <texto>` | Boas-vindas/despedida personalizada (use `@user`) |
+| `!enquete pergunta \| opção 1 \| opção 2` | Cria enquete |
+| `!lembrete <minutos> <texto>` | Lembrete na conversa |
 | `!antipay on/off` | Bane quem mandar mensagem de pagamento (Pix) |
 | `!antifantasma on/off` | Bane quem mandar mensagem invisível (só caracteres invisíveis) |
 | `!xingamentos on/off` | Apaga mensagem com palavrão |
@@ -316,3 +323,16 @@ Para empresas ou uso comercial, a alternativa segura é a **API oficial do Whats
 - `package.json` — dependências e script `npm start`
 - `README.md` — este arquivo
 - `auth/` — criada na primeira conexão (sessão, não commitar nem compartilhar)
+
+
+## RPG, economia e relacionamento (`!menurpg`)
+
+Economia salva em `rpg.json` (não vai para o GitHub): `!carteira`, `!daily`, `!trabalhar`, `!depositar`, `!sacar`, `!transferir`, `!roubar`, `!rankricos`, `!loja`, `!comprar`, `!inventario`, `!usar` e `!slots`. Conversar rende XP e sobe de level.
+
+Relacionamento: `!namorar @pessoa`, `!aceitarnamoro`, `!recusarnamoro`, `!relacionamento`, `!casar @pessoa` (precisa estar namorando), `!aceitarcasamento`, `!terminar`, `!divorcio` e `!presentear <moedas>`.
+
+Jogos sociais: `!verdade`, `!desafio`, `!velha @pessoa` + `!jogada <1-9>`, `!forca` + `!chute <letra>` e `!confess` no privado (confissão anônima para um grupo).
+
+## Utilidades, logos e edição (`!menuutilidades`)
+
+`!tts`, `!traduzir`, `!clima`, `!qr`, `!ocr` (responder imagem), `!calculadora`, `!letra`, `!futebol`, `!anime`, `!serie`, `!buscar` e `!print <link>`. Logos e edição: `!logo <texto> [1-4]`, `!toimg`, `!mp3`, `!efeitoimagem`, `!efeitoaudio`, `!meme` e `!comprimir` respondendo a mídia.

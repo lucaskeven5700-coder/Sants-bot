@@ -9,3 +9,5 @@ gifs-cache/
 .sticker-*.webp
 .play-*.*
 .download-*.*
+rpg.json
+.extra-*.*
