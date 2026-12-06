@@ -2476,6 +2476,7 @@ async function iniciar() {
         // packname/author no envio — ver escreverExifFigurinha).
         const bufferComExif = escreverExifFigurinha(buffer, pack || 'Sants Bot', autor || 'Sants');
         await sock.sendMessage(chatId, { sticker: bufferComExif }, { quoted: msg });
+        await responder(assinaturaSants());
         return;
       }
 
