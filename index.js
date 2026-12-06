@@ -1102,7 +1102,8 @@ const GIF_ACAO = {
   beliscar: 'poke', abracar: 'hug', beijo: 'kiss', soco: 'punch',
   piscada: 'wink', cutucar: 'poke', comer: 'feed', voadora: 'kick',
   tomate: 'yeet', aplaudir: 'clap', matar: 'shoot', rasteira: 'kick',
-  puxarorelha: 'bonk', ovo: 'yeet', foda: 'kabedon',
+  puxarorelha: 'bonk', ovo: 'yeet', foda: 'kabedon', foda2: 'kabedon',
+  esfregar: 'kabedon',
   // Medidor !puta também vai com GIF (piscadinha, sem ser explícito).
   puta: 'wink',
 };
