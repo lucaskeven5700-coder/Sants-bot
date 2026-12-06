@@ -773,3 +773,20 @@ export function ehMensagemFantasma(texto) {
   const visivel = texto.replace(INVISIVEIS_REGEX, '').trim();
   return texto.length > 0 && visivel === '';
 }
+
+// ---------------------------------------------------------------------------
+// Assinatura da Sants: frase carinhosa que acompanha alguns comandos
+// (música, figurinha, download...), do jeitinho que o mestre pediu.
+// ---------------------------------------------------------------------------
+export const FRASES_ASSINATURA = [
+  '💜 Eu fui criada com muito carinho e esforço pelo meu mestre.',
+  '👻 A Sants Bot nunca te deixa na mão — fui pensada para ajudar vocês.',
+  '✨ Meu mestre me fez com carinho para cuidar deste grupo.',
+  '🏮 Pode contar comigo: a Sants sempre aparece para ajudar.',
+  '💜 Cada comando meu tem um pedacinho do esforço do meu mestre.',
+  '👻 Fui criada para ajudar vocês — e faço isso com alegria!',
+];
+
+export function assinaturaSants(aleatorio = Math.random) {
+  return FRASES_ASSINATURA[Math.floor(aleatorio() * FRASES_ASSINATURA.length)];
+}

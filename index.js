@@ -60,6 +60,7 @@ import {
   textoMenuAdm,
   textoMenuBrincadeiras,
   textoMenuAluguel,
+  assinaturaSants,
   textoMenuDownload,
   textoMenuRpg,
   textoMenuUtilidades,
@@ -2372,6 +2373,7 @@ async function iniciar() {
         }
         const webpComExif = escreverExifFigurinha(webp, 'Sants Bot', 'Sants');
         await sock.sendMessage(chatId, { sticker: webpComExif }, { quoted: msg });
+        await responder(assinaturaSants());
         return;
       }
 
@@ -2529,6 +2531,7 @@ async function iniciar() {
             { audio: fs.readFileSync(arquivo), mimetype: 'audio/mpeg', fileName: `${busca.slice(0, 50)}.mp3` },
             { quoted: msg },
           );
+          await responder(assinaturaSants());
         } catch (e) {
           console.error('Erro no play:', e.message);
           await responder('⚠️ Não consegui baixar esse áudio. Confira o nome/link e tente de novo.');
@@ -2609,7 +2612,7 @@ async function iniciar() {
             {
               video: fs.readFileSync(arquivo),
               mimetype: 'video/mp4',
-              caption: `${emojiPlataforma(plataforma)} Baixado do ${nomePlataforma(plataforma)} pela Sants 👻`,
+              caption: `${emojiPlataforma(plataforma)} Baixado do ${nomePlataforma(plataforma)} pela Sants 👻\n${assinaturaSants()}`,
             },
             { quoted: msg },
           );
@@ -3246,7 +3249,7 @@ async function iniciar() {
           try {
             const { default: sharp } = await import('sharp');
             const imagem = await sharp(Buffer.from(svgLogo(textoLogo, estilo || 1))).png().toBuffer();
-            await sock.sendMessage(chatId, { image: imagem, caption: '🎨 Logo criada pela Sants 👻' }, { quoted: msg });
+            await sock.sendMessage(chatId, { image: imagem, caption: `🎨 Logo criada pela Sants 👻\n${assinaturaSants()}` }, { quoted: msg });
           } catch {
             await responder('⚠️ Não consegui criar a logo. Confira se o sharp está instalado (npm install sharp).');
           }
@@ -3338,7 +3341,7 @@ async function iniciar() {
               <text x="50%" y="96%" text-anchor="middle" font-family="Arial Black, Arial" font-size="${Math.max(28, largura / 14)}" font-weight="900" fill="white" stroke="black" stroke-width="3">${escapar(baixo)}</text>
             </svg>`;
             const imagem = await sharp(midia.buffer).composite([{ input: Buffer.from(svg) }]).jpeg().toBuffer();
-            await sock.sendMessage(chatId, { image: imagem, caption: '😂 Meme criado pela Sants 👻' }, { quoted: msg });
+            await sock.sendMessage(chatId, { image: imagem, caption: `😂 Meme criado pela Sants 👻\n${assinaturaSants()}` }, { quoted: msg });
           } catch {
             await responder('⚠️ Não consegui criar o meme.');
           }
