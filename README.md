@@ -15,7 +15,7 @@ Inspiração (conceitos, não cópia de código):
 
 Prefixo: `!`
 
-O `!menu` é o índice: `!menuadm` (admin do grupo), `!brincadeiras` (jogos, rankings e medidores) e `!menudono` (dono do bot). Cada submenu lista os comandos com a descrição.
+O `!menu` é o índice: `!menuadm` (admin do grupo), `!brincadeiras` (jogos, rankings e medidores) e `!menudono` (dona do bot). Cada submenu lista os comandos com a descrição.
 
 ### 🌸 Waifu / Anime (estilo Nazuna)
 
@@ -120,23 +120,23 @@ Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com m
 
 | Comando | O que faz |
 | --- | --- |
-| `!dono` | Mostra o dono e os subdonos do bot |
-| `!setdono @pessoa` | Muda o dono do bot (só o dono atual) |
-| `!addsubdono @pessoa` | Adiciona um subdono (só o dono) |
-| `!delsubdono @pessoa` | Remove um subdono (só o dono) |
-| `!subdonos` | Lista os subdonos |
-| `!setprefix <símbolo>` | Muda o prefixo do bot (dono e subdonos) |
-| `!setfigban` | Troca a figurinha de banir: responda uma figurinha com ele (dono e subdonos) |
-| `!delfigban` | Remove a figurinha personalizada e volta a fig BANIDO! original (dono e subdonos) |
-| `!mododono on/off` | No grupo, só o dono usa os comandos (só o dono) |
-| `!bangp` | Bane o grupo de usar o bot (só o dono) |
-| `!desbangp <id do grupo>` | Desbane o grupo — rode no privado com o bot (só o dono) |
-| `!listabangp` | Lista os grupos banidos (só o dono) |
-| `!bc <mensagem>` | Transmite a mensagem para todos os grupos do bot (dono e subdonos) |
-| `!backup` | Envia o resumo + o arquivo `config.json` (só o dono) |
-| `!reiniciar` / `!restart` | Reinicia o bot (dono e subdonos) — depois rode `npm start` de novo no Termux |
+| `!dono` | Mostra a dona e as subdonas do bot |
+| `!setdono @pessoa` | Muda a dona do bot (só a dona atual) |
+| `!addsubdono @pessoa` | Adiciona uma subdona (só a dona) |
+| `!delsubdono @pessoa` | Remove uma subdona (só a dona) |
+| `!subdonos` | Lista as subdonas |
+| `!setprefix <símbolo>` | Muda o prefixo do bot (dona e subdonas) |
+| `!setfigban` | Troca a figurinha de banir: responda uma figurinha com ele (dona e subdonas) |
+| `!delfigban` | Remove a figurinha personalizada e volta a fig BANIDO! original (dona e subdonas) |
+| `!mododono on/off` | No grupo, só a dona usa os comandos (só a dona) |
+| `!bangp` | Bane o grupo de usar o bot (só a dona) |
+| `!desbangp <id do grupo>` | Desbane o grupo — rode no privado com o bot (só a dona) |
+| `!listabangp` | Lista os grupos banidos (só a dona) |
+| `!bc <mensagem>` | Transmite a mensagem para todos os grupos do bot (dona e subdonas) |
+| `!backup` | Envia o resumo + o arquivo `config.json` (só a dona) |
+| `!reiniciar` / `!restart` | Reinicia o bot (dona e subdonas) — depois rode `npm start` de novo no Termux |
 
-O dono, os subdonos e o prefixo ficam salvos no arquivo `config.json`, criado na pasta do bot — ele **não** vai para o GitHub. Para já começar com o dono certo, rode o bot assim no Termux:
+A dona, as subdonas e o prefixo ficam salvos no arquivo `config.json`, criado na pasta do bot — ele **não** vai para o GitHub. Para já começar com a dona certa, rode o bot assim no Termux:
 
 ```
 DONO_BOT=5511999999999 npm start

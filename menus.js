@@ -3,7 +3,7 @@
 // temática do Sants Bot. Funções puras, para facilitar os testes.
 
 // ---------------------------------------------------------------------------
-// Cabeçalho dos menus (data, hora e dono, como no menu do TedBot).
+// Cabeçalho dos menus (data, hora e dona, como no menu do TedBot).
 // ---------------------------------------------------------------------------
 function cabecalhoMenu(titulo, dono) {
   const agora = new Date();
@@ -20,7 +20,7 @@ function cabecalhoMenu(titulo, dono) {
     `┃ ⟡ ${titulo} ⟡`,
     `┃ 𖦹 ${data}`,
     `┃ 𖦹 ${hora}`,
-    `┃ 𖦹 Dono: ${donoTxt}`,
+    `┃ 𖦹 Dona: ${donoTxt}`,
     '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
   ];
 }
@@ -55,7 +55,7 @@ export function textoMenu(dono, prefixo = '!') {
       '┃   ↳ Jogos, rankings e medidores',
       '┃',
       '┃ ⌁ !menudono',
-      '┃   ↳ Comandos do dono do bot',
+      '┃   ↳ Comandos da dona do bot',
     ]),
     ...secaoMenu('𝐒𝐈𝐒𝐓𝐄𝐌𝐀', [
       '┃ ⌁ !ping',
@@ -174,40 +174,40 @@ export function textoMenuAdm(dono, prefixo = '!') {
 }
 
 // ---------------------------------------------------------------------------
-// Menu do dono.
+// Menu da dona.
 // ---------------------------------------------------------------------------
 export function textoMenuDono(dono, prefixo = '!') {
   return comPrefixo([
-    ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐃𝐎 𝐃𝐎𝐍𝐎', dono),
-    ...secaoMenu('𝐃𝐎𝐍𝐎 𝐄 𝐒𝐔𝐁𝐃𝐎𝐍𝐎𝐒', [
+    ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐃𝐀 𝐃𝐎𝐍𝐀', dono),
+    ...secaoMenu('𝐃𝐎𝐍𝐀 𝐄 𝐒𝐔𝐁𝐃𝐎𝐍𝐀𝐒', [
       '┃ ⌁ !dono',
-      '┃   ↳ Mostra o dono e os subdonos',
+      '┃   ↳ Mostra a dona e as subdonas',
       '┃',
       '┃ ⌁ !setdono @pessoa',
-      '┃   ↳ Muda o dono (só o dono)',
+      '┃   ↳ Muda a dona (só a dona)',
       '┃',
       '┃ ⌁ !addsubdono / !delsubdono @pessoa',
-      '┃   ↳ Gerencia subdonos (só o dono)',
+      '┃   ↳ Gerencia subdonas (só a dona)',
       '┃',
       '┃ ⌁ !subdonos',
-      '┃   ↳ Lista os subdonos',
+      '┃   ↳ Lista as subdonas',
     ]),
     ...secaoMenu('𝐂𝐎𝐍𝐅𝐈𝐆𝐔𝐑𝐀ÇÕ𝐄𝐒', [
       '┃ ⌁ !setprefix <símbolo>',
-      '┃   ↳ Muda o prefixo (dono e subdonos)',
+      '┃   ↳ Muda o prefixo (dona e subdonas)',
       '┃',
       '┃ ⌁ !setfigban',
-      '┃   ↳ Troca a figurinha de banir (dono e subdonos)',
+      '┃   ↳ Troca a figurinha de banir (dona e subdonas)',
       '┃',
       '┃ ⌁ !delfigban',
       '┃   ↳ Remove a fig personalizada e volta a original',
     ]),
     ...secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒', [
       '┃ ⌁ !mododono on/off',
-      '┃   ↳ No grupo, só o dono usa os comandos',
+      '┃   ↳ No grupo, só a dona usa os comandos',
       '┃',
       '┃ ⌁ !bangp',
-      '┃   ↳ Bane o grupo de usar o bot (só o dono)',
+      '┃   ↳ Bane o grupo de usar o bot (só a dona)',
       '┃ ⌁ !desbangp <id do grupo>',
       '┃   ↳ Desbane o grupo (rode no privado com o bot)',
       '┃ ⌁ !listabangp',
@@ -215,16 +215,58 @@ export function textoMenuDono(dono, prefixo = '!') {
     ]),
     ...secaoMenu('𝐒𝐈𝐒𝐓𝐄𝐌𝐀', [
       '┃ ⌁ !bc <mensagem>',
-      '┃   ↳ Transmite para todos os grupos (dono e subdonos)',
+      '┃   ↳ Transmite para todos os grupos (dona e subdonas)',
       '┃',
       '┃ ⌁ !backup',
-      '┃   ↳ Backup das configurações do bot (só o dono)',
+      '┃   ↳ Backup das configurações do bot (só a dona)',
       '┃',
       '┃ ⌁ !reiniciar / !restart',
-      '┃   ↳ Reinicialização do bot (dono e subdonos)',
+      '┃   ↳ Reinicialização do bot (dona e subdonas)',
     ]),
     ...rodapeMenu(),
   ].join('\n'), prefixo);
+}
+
+// ---------------------------------------------------------------------------
+// Quadro da dona (!dono): mais bonito e imponente — a dona e as subdonas
+// em destaque, com o quadro no mesmo estilo dos menus.
+// ---------------------------------------------------------------------------
+export function textoDona(dono, subdonas) {
+  const donoTxt = dono ? `@${String(dono).split('@')[0]}` : 'ninguém ainda';
+  const subsTxt = (subdonas || []).length
+    ? subdonas.map((s) => `@${String(s).split('@')[0]}`).join(', ')
+    : 'nenhuma';
+  return [
+    '┏╾═╼❋╾═╼⟡╾═╼❋╾═╼┓',
+    '┃ 👑 𝐃𝐎𝐍𝐀 𝐃𝐎 𝐒𝐀𝐍𝐓𝐒 𝐁𝐎𝐓 👑',
+    '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
+    `┃ 👑 Dona: ${donoTxt}`,
+    `┃ 🤝 Subdonas: ${subsTxt}`,
+    '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
+    '┃ ✨ A Sants pertence à dona.',
+    '┃    Só ela manda aqui.',
+    '┃',
+    '┃ Trocar a dona:',
+    '┃ !setdono @pessoa',
+    '┗╾═╼❋╾═╼⟡╾═╼❋╾═╼┛',
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Saudação e despedida da dona/subdona quando entram ou saem de um grupo.
+// O bot reconhece a dona: ninguém bane o mestre dela.
+// ---------------------------------------------------------------------------
+export function textoChegadaDona(jid) {
+  return `👑 Meu mestre @${String(jid).split('@')[0]} chegou ao grupo! 👻\nA dona da Sants entrou — todo mundo respeita o mestre!`;
+}
+export function textoSaidaDona(jid) {
+  return `👑 Meu mestre @${String(jid).split('@')[0]} saiu do grupo... 😢\nA Sants vai sentir sua falta. Volte logo, mestre!`;
+}
+export function textoChegadaSubdona(jid) {
+  return `🤝 A subdona @${String(jid).split('@')[0]} chegou ao grupo! 👻\nSeja bem-vinda!`;
+}
+export function textoSaidaSubdona(jid) {
+  return `🤝 A subdona @${String(jid).split('@')[0]} saiu do grupo... até mais! 👻`;
 }
 
 // ---------------------------------------------------------------------------
