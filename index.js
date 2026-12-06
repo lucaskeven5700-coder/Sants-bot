@@ -119,6 +119,7 @@ const FRASES_SEM_PREFIXO = {
 const PASTA_AUTH = 'auth';
 const INICIO = Date.now();
 const CAMINHO_FOTO_MENU = path.join(__dirname, 'menu.jpg');
+const CAMINHO_FIG_BAN = path.join(__dirname, 'ban.webp');
 // Foto do menu embutida (menu-image.js, base64) — o GitHub do bot
 // não aceita enviar JPG binário pelo conector, por isso a foto vai
 // embutida em texto. Se existir um menu.jpg na pasta, ele tem prioridade.
@@ -128,6 +129,21 @@ async function obterFotoMenu() {
   } catch {}
   try {
     const mod = await import('./menu-image.js');
+    const base64 = mod.default;
+    if (typeof base64 === 'string' && base64.length > 1000) return Buffer.from(base64, 'base64');
+  } catch {}
+  return null;
+}
+
+// Figurinha de banido (ban-image.js, base64) — enviada junto quando o
+// !kick / ban expulsa alguém. Se existir um ban.webp na pasta, ele tem
+// prioridade. Se não houver figurinha, o ban continua só com o texto.
+async function obterFigBan() {
+  try {
+    if (fs.existsSync(CAMINHO_FIG_BAN)) return fs.readFileSync(CAMINHO_FIG_BAN);
+  } catch {}
+  try {
+    const mod = await import('./ban-image.js');
     const base64 = mod.default;
     if (typeof base64 === 'string' && base64.length > 1000) return Buffer.from(base64, 'base64');
   } catch {}
@@ -468,7 +484,7 @@ function textoMenu() {
     '╰─ Precisa de yt-dlp instalado (pip install yt-dlp)',
     '',
     '╭─ 🛡️ *MODERAÇÃO* (só admins do grupo)',
-    '│  !kick / !banir / !remover @pessoa — remove a pessoa do grupo',
+    '│  !kick / !banir / !remover @pessoa — remove a pessoa do grupo e manda a fig de banido',
     '│  !promover / !promote @pessoa — vira admin do grupo',
     '│  !fechargp / fechar gp — fecha o grupo (só admins falam)',
     '│  !abrirgp / abrir gp — abre o grupo de novo',
@@ -493,7 +509,7 @@ function textoMenu() {
     '│  D — apaga a mensagem respondida',
     '│  S — faz figurinha (responda uma imagem com S)',
     '│  take <nome> | <autor> — renomeia a figurinha respondida',
-    '│  ban @pessoa — expulsa do grupo (só admins, igual ao !kick)',
+    '│  ban @pessoa — expulsa do grupo com a fig de banido (só admins, igual ao !kick)',
     '│  play <música> — baixa o áudio do YouTube',
     '│  fechar gp / abrir gp — fecha e abre o grupo (só admins)',
     '╰─',
@@ -1229,6 +1245,12 @@ async function iniciar() {
         }
         try {
           await sock.groupParticipantsUpdate(chatId, [alvo], 'remove');
+          // Figurinha de banido junto com a expulsão — se falhar, o
+          // texto abaixo ainda é enviado, o ban não depende da figurinha.
+          try {
+            const figBan = await obterFigBan();
+            if (figBan) await sock.sendMessage(chatId, { sticker: figBan }, { quoted: msg });
+          } catch {}
           await responder(`👢 @${alvo.split('@')[0]} foi removido do grupo.`, { mentions: [alvo] });
         } catch {
           await responder('⚠️ Não consegui remover. O bot também precisa ser admin do grupo.');
