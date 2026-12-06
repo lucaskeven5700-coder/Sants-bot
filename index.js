@@ -221,6 +221,30 @@ async function motivoProtegido(sock, userId) {
   if (ehSubdono(pn)) return 'subdona';
   return null;
 }
+
+// Participante do evento group-participants.update: no Baileys 7 ele vem
+// como OBJETO ({ id, lid, phoneNumber/pn }), não como string JID.
+// Tratar como string faz o dono nunca ser reconhecido (e o @ virar
+// "[object Object]"). Normaliza para os JIDs conhecidos dele.
+function jidsDoParticipante(p) {
+  if (typeof p === 'string') return [p];
+  if (p && typeof p === 'object') {
+    return [p.id, p.lid, p.phoneNumber, p.pn].filter(Boolean);
+  }
+  return [];
+}
+function jidDoParticipante(p) {
+  return jidsDoParticipante(p)[0] || null;
+}
+// motivoProtegido para um participante do evento (objeto ou string):
+// testa o LID e o número, porque o evento pode trazer os dois.
+async function motivoProtegidoParticipante(sock, p) {
+  for (const j of jidsDoParticipante(p)) {
+    const tipo = await motivoProtegido(sock, j);
+    if (tipo) return tipo;
+  }
+  return null;
+}
 function jidDeNumero(numero) {
   const digitos = String(numero || '').replace(/\D/g, '');
   return digitos ? `${digitos}@s.whatsapp.net` : null;
@@ -1360,10 +1384,14 @@ async function iniciar() {
     try {
       if (action === 'add') {
         // O dono/subdona nunca é expulso por blacklist.
-        const naBlacklist = participants.filter((p) => cfg.blacklist.includes(p));
         const paraRemover = [];
-        for (const p of naBlacklist) {
-          if (!(await motivoProtegido(sock, p))) paraRemover.push(p);
+        for (const p of participants) {
+          const jids = jidsDoParticipante(p);
+          const naBlacklist = jids.some((j) => cfg.blacklist.includes(j));
+          if (naBlacklist && !(await motivoProtegidoParticipante(sock, p))) {
+            const jid = jidDoParticipante(p);
+            if (jid) paraRemover.push(jid);
+          }
         }
         if (paraRemover.length > 0) {
           await sock.groupParticipantsUpdate(id, paraRemover, 'remove');
@@ -1371,17 +1399,25 @@ async function iniciar() {
         // Saudação especial quando o dono ou uma subdona entra no grupo.
         const protegidos = new Set();
         for (const p of participants) {
-          const tipo = await motivoProtegido(sock, p);
+          const tipo = await motivoProtegidoParticipante(sock, p);
+          const jid = jidDoParticipante(p);
+          if (!jid) continue;
           if (tipo === 'dono') {
-            protegidos.add(p);
-            await sock.sendMessage(id, { text: textoChegadaDona(p), mentions: [p] });
+            protegidos.add(jid);
+            await sock.sendMessage(id, { text: textoChegadaDona(jid), mentions: [jid] });
           } else if (tipo === 'subdona') {
-            protegidos.add(p);
-            await sock.sendMessage(id, { text: textoChegadaSubdona(p), mentions: [p] });
+            protegidos.add(jid);
+            await sock.sendMessage(id, { text: textoChegadaSubdona(jid), mentions: [jid] });
           }
         }
         if (cfg.welcome) {
-          const novos = participants.filter((p) => !cfg.blacklist.includes(p) && !protegidos.has(p));
+          const novos = [];
+          for (const p of participants) {
+            const jid = jidDoParticipante(p);
+            if (!jid) continue;
+            const naBlacklist = jidsDoParticipante(p).some((j) => cfg.blacklist.includes(j));
+            if (!naBlacklist && !protegidos.has(jid)) novos.push(jid);
+          }
           if (novos.length > 0) {
             await sock.sendMessage(id, {
               text: textoBemVindo(novos, PREFIXO),
@@ -1395,13 +1431,15 @@ async function iniciar() {
         // pessoa saiu por conta própria — se foi expulsa, a mensagem
         // do kick já cobre a saída (author = quem removeu).
         for (const p of participants) {
-          const tipo = await motivoProtegido(sock, p);
+          const tipo = await motivoProtegidoParticipante(sock, p);
+          const jid = jidDoParticipante(p);
+          if (!jid) continue;
           if (tipo === 'dono') {
-            await sock.sendMessage(id, { text: textoSaidaDona(p), mentions: [p] });
+            await sock.sendMessage(id, { text: textoSaidaDona(jid), mentions: [jid] });
           } else if (tipo === 'subdona') {
-            await sock.sendMessage(id, { text: textoSaidaSubdona(p), mentions: [p] });
-          } else if (cfg.despedida && (!author || author === p)) {
-            await sock.sendMessage(id, { text: textoDespedida(p), mentions: [p] });
+            await sock.sendMessage(id, { text: textoSaidaSubdona(jid), mentions: [jid] });
+          } else if (cfg.despedida && (!author || jidsDoParticipante(p).includes(author))) {
+            await sock.sendMessage(id, { text: textoDespedida(jid), mentions: [jid] });
           }
         }
       }
