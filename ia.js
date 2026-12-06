@@ -8,7 +8,9 @@
  */
 import fs from 'node:fs';
 
-const MODELO_GEMINI_PADRAO = 'gemini-2.5-flash';
+// Modelo atual para chaves novas. O 2.5 Flash deixou de aceitar projetos
+// novos; se o Lite não estiver liberado, tenta o Flash seguinte.
+const MODELOS_GEMINI_PADRAO = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 const MODELO_GROQ_PADRAO = 'openai/gpt-oss-20b';
 const TIMEOUT_MS = 25000;
 const MAX_ENTRADA = 1500;
@@ -139,40 +141,62 @@ function historicoValido(historico) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_ENTRADA) }));
 }
 
+async function erroDoProvedor(nome, resposta) {
+  let detalhe = '';
+  try {
+    const dados = await resposta.json();
+    detalhe = String(dados?.error?.message || dados?.error?.status || '').trim().slice(0, 220);
+  } catch {}
+  const erro = new Error(`${nome} respondeu ${resposta.status}${detalhe ? `: ${detalhe}` : ''}`);
+  erro.status = resposta.status;
+  return erro;
+}
+
 async function chamarProvedor(provedor, { sistema, historico, texto, env, fetchImpl }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     if (provedor === 'gemini') {
-      const modelo = String(env.GEMINI_MODEL || MODELO_GEMINI_PADRAO).trim();
-      const resposta = await fetchImpl(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': chaveGemini(env),
+      const modelos = env.GEMINI_MODEL
+        ? [String(env.GEMINI_MODEL).trim()]
+        : MODELOS_GEMINI_PADRAO;
+      let ultimoErro = null;
+      for (const modelo of modelos) {
+        const resposta = await fetchImpl(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`,
+          {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': chaveGemini(env),
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: sistema }] },
+              contents: [
+                ...historico.map((m) => ({
+                  role: m.role === 'assistant' ? 'model' : 'user',
+                  parts: [{ text: m.content }],
+                })),
+                { role: 'user', parts: [{ text: texto }] },
+              ],
+              generationConfig: { temperature: 0.85, maxOutputTokens: 450 },
+            }),
           },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: sistema }] },
-            contents: [
-              ...historico.map((m) => ({
-                role: m.role === 'assistant' ? 'model' : 'user',
-                parts: [{ text: m.content }],
-              })),
-              { role: 'user', parts: [{ text: texto }] },
-            ],
-            generationConfig: { temperature: 0.85, maxOutputTokens: 450 },
-          }),
-        },
-      );
-      if (!resposta.ok) throw new Error(`Gemini respondeu ${resposta.status}`);
-      const dados = await resposta.json();
-      return (dados?.candidates?.[0]?.content?.parts || [])
-        .map((p) => p?.text || '')
-        .join('')
-        .trim();
+        );
+        if (!resposta.ok) {
+          ultimoErro = await erroDoProvedor('Gemini', resposta);
+          // 404 costuma ser modelo não liberado para a chave: tenta o próximo.
+          if (resposta.status === 404 && modelo !== modelos[modelos.length - 1]) continue;
+          throw ultimoErro;
+        }
+        const dados = await resposta.json();
+        return (dados?.candidates?.[0]?.content?.parts || [])
+          .map((p) => p?.text || '')
+          .join('')
+          .trim();
+      }
+      throw ultimoErro || new Error('Gemini não respondeu');
     }
 
     const modelo = String(env.GROQ_MODEL || MODELO_GROQ_PADRAO).trim();
@@ -196,7 +220,7 @@ async function chamarProvedor(provedor, { sistema, historico, texto, env, fetchI
         include_reasoning: false,
       }),
     });
-    if (!resposta.ok) throw new Error(`Groq respondeu ${resposta.status}`);
+    if (!resposta.ok) throw await erroDoProvedor('Groq', resposta);
     const dados = await resposta.json();
     return String(dados?.choices?.[0]?.message?.content || '').trim();
   } finally {
