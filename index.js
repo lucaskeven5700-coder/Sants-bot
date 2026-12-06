@@ -2736,7 +2736,7 @@ async function iniciar() {
         'namorar','aceitarnamoro','recusarnamoro','relacionamento','casar',
         'aceitarcasamento','divorcio','terminar','presentear',
         'tts','ouvir','transcrever','traduzir','clima','qr','ocr','calculadora','calc','letra','futebol',
-        'anime','serie','buscar','print','logo','toimg','mp3','efeitoimagem',
+        'anime','serie','buscar','print','logo','toimg','togif','giffig','mp3','efeitoimagem',
         'efeitoaudio','meme','comprimir',
       ];
       if (comandosExtras.includes(comando)) {
@@ -3399,6 +3399,40 @@ async function iniciar() {
             await sock.sendMessage(chatId, { image: imagem, caption: '🖼️ Figurinha virada imagem 👻' }, { quoted: msg });
           } catch {
             await responder('⚠️ Não consegui converter essa figurinha.');
+          }
+          return;
+        }
+        if (comando === 'togif' || comando === 'giffig') {
+          const midia = await baixarMidiaCitada(['sticker']);
+          if (!midia) {
+            await responder('🎞️ Responda uma figurinha com !togif para transformar em GIF.');
+            return;
+          }
+          try {
+            // ffmpeg não decodifica WebP animado: o sharp extrai os
+            // quadros para GIF e o ffmpeg converte o GIF para MP4
+            // (formato de GIF do WhatsApp, com gifPlayback).
+            const { default: sharp } = await import('sharp');
+            const gif = await sharp(midia.buffer, { animated: true })
+              .resize(512, 512, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 1 } })
+              .gif()
+              .toBuffer();
+            const video = await rodarFfmpegBuffer(gif, 'gif', 'mp4', [
+              '-t', '10', '-an',
+              '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p',
+              '-movflags', 'faststart',
+            ]);
+            if (!video.length) throw new Error('conversão vazia');
+            let thumb = null;
+            try {
+              thumb = await rodarFfmpegBuffer(midia.buffer, 'webp', 'jpg', ['-vframes', '1', '-q:v', '5']);
+            } catch {}
+            await sock.sendMessage(chatId, {
+              video, gifPlayback: true, jpegThumbnail: thumb || undefined,
+              caption: `🎞️ Figurinha virada GIF 👻\n${assinaturaSants()}`,
+            }, { quoted: msg });
+          } catch {
+            await responder('⚠️ Não consegui transformar essa figurinha em GIF.');
           }
           return;
         }

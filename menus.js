@@ -480,7 +480,8 @@ export function textoMenuUtilidades(dono, prefixo = '!') {
     ...secaoMenu('𝐋𝐎𝐆𝐎𝐒 𝐄 𝐄𝐃𝐈ÇÃ𝐎', [
       '┃ ⌁ !logo <texto> [1-4]',
       '┃   ↳ Cria logo com seu nome',
-      '┃ ⌁ !toimg',
+      '┃ ⌁ !toimg / !togif',
+      '┃   ↳ Figurinha vira imagem ou GIF',
       '┃   ↳ Responda uma figurinha para virar imagem',
       '┃ ⌁ !mp3',
       '┃   ↳ Responda um vídeo/áudio para virar mp3',
