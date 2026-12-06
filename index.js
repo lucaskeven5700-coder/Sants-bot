@@ -767,6 +767,12 @@ async function iniciar() {
   // -------------------------------------------------------------------------
   sock.ev.on('messages.upsert', async ({ messages }) => {
     const msg = messages[0];
+    // Log de depuração: mostra TODA mensagem que chega, para saber se o
+    // bot está recebendo, de quem, e se foi ignorada (fromMe = enviada
+    // pela própria conta do bot, que ele ignora de propósito).
+    console.log(
+      `📩 msg: chat=${msg.key.remoteJid} de=${msg.key.participant || msg.key.remoteJid} fromMe=${!!msg.key.fromMe} temMsg=${!!msg.message}`,
+    );
     if (!msg.message || msg.key.fromMe) return;
 
     const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
@@ -783,6 +789,7 @@ async function iniciar() {
     // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
     // Texto normal de conversa devolve null e o bot ignora em silêncio.
     const interpretado = interpretarComando(texto);
+    console.log(`📩 texto=${JSON.stringify((texto || '').slice(0, 60))} comando=${interpretado ? interpretado.comando : 'nenhum (conversa normal)'}`);
     if (!interpretado) return;
 
     const { comando, args, partes } = interpretado;
