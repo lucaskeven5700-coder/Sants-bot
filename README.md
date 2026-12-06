@@ -118,7 +118,9 @@ Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com m
 | `!ia <pergunta>` | Conversa com a IA no papel da Sants (apelidos: `!sants`, `!perguntar`) |
 | `!ia status` | Mostra se a IA está ligada |
 | `!ia on/off` | Liga/desliga a conversa com IA no grupo (só admins) |
-| `!download` | Explica que download não está ativado (veja abaixo) |
+| `!menudownload` | Menu de baixar TikTok, Instagram e YouTube |
+| `!tiktok <link>` / `!insta <link>` / `!yt <link>` | Baixa o vídeo do link público |
+| `!download <link>` | Baixa vídeo de TikTok, Instagram ou YouTube |
 
 ### 👻 Conversa com IA e personalidade da Sants
 
@@ -222,11 +224,11 @@ pip install yt-dlp
 
 Sem o `yt-dlp`, o bot avisa como instalar em vez de fingir que baixou.
 
-## Download de vídeo (TikTok / YouTube) — placeholder
+## Download de vídeo (TikTok / Instagram / YouTube)
 
-O comando `!download` existe, mas **não baixa vídeo** nesta versão.
+Abra com `!menudownload`. Comandos: `!tiktok <link>`, `!insta <link>`, `!yt <link>` e `!download <link>` (qualquer um dos três). Usa o `yt-dlp` externo — instale no Termux com `pip install yt-dlp`.
 
-Baixar vídeo de TikTok / YouTube precisa de uma ferramenta externa (ex.: `yt-dlp`, instalado no sistema) e pode violar os termos dessas plataformas — por isso deixei só como **placeholder** no `index.js`, sem implementar download de vídeo. O áudio, por outro lado, funciona com o `play` (veja acima).
+Limites para caber no WhatsApp e não travar o celular: vídeo de até 10 minutos, até 720p e 45 MB, um download por conversa de cada vez. Só link público; Instagram privado ou que pede login não baixa.
 
 ## Como instalar
 

@@ -59,6 +59,9 @@ export function textoMenu(dono, prefixo = '!') {
       '┃',
       '┃ ⌁ !menualuguel',
       '┃   ↳ Aluguel da Sants por dias',
+      '┃',
+      '┃ ⌁ !menudownload',
+      '┃   ↳ Baixar TikTok, Instagram e YouTube',
     ]),
     ...secaoMenu('𝐒𝐈𝐒𝐓𝐄𝐌𝐀', [
       '┃ ⌁ !ping',
@@ -289,6 +292,41 @@ export function textoMenuAluguel(dono, prefixo = '!', listaAlugueis = null) {
       '┃',
       '┃ ⌁ !aluguelmodo on/off',
       '┃   ↳ Liga/desliga a exigência de aluguel (só o dono)',
+    ]),
+    ...rodapeMenu(),
+  ].join('\n'), prefixo);
+}
+
+// ---------------------------------------------------------------------------
+// Menu de downloads — TikTok, Instagram e YouTube via yt-dlp.
+// ---------------------------------------------------------------------------
+export function textoMenuDownload(dono, prefixo = '!') {
+  return comPrefixo([
+    ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐃𝐎𝐖𝐍𝐋𝐎𝐀𝐃', dono),
+    ...secaoMenu('𝐕Í𝐃𝐄𝐎', [
+      '┃ ⌁ !tiktok <link>',
+      '┃   ↳ Baixa vídeo do TikTok',
+      '┃',
+      '┃ ⌁ !insta <link>',
+      '┃   ↳ Baixa reel/vídeo do Instagram',
+      '┃',
+      '┃ ⌁ !yt <link>',
+      '┃   ↳ Baixa vídeo do YouTube (até 720p)',
+      '┃',
+      '┃ ⌁ !download <link>',
+      '┃   ↳ Baixa de qualquer um dos três',
+    ]),
+    ...secaoMenu('𝐀́𝐔𝐃𝐈𝐎', [
+      '┃ ⌁ !play <música ou link>',
+      '┃   ↳ Baixa o áudio do YouTube',
+      '┃ ⌁ play <música>',
+      '┃   ↳ Mesmo comando, sem prefixo',
+    ]),
+    ...secaoMenu('𝐑𝐄𝐆𝐑𝐀𝐒', [
+      '┃ ⏱️ Vídeo de até 10 minutos',
+      '┃ 📦 Até 45 MB para caber no WhatsApp',
+      '┃ 🔓 Só link público',
+      '┃ 📸 Instagram privado pode pedir login',
     ]),
     ...rodapeMenu(),
   ].join('\n'), prefixo);

@@ -60,6 +60,7 @@ import {
   textoMenuAdm,
   textoMenuBrincadeiras,
   textoMenuAluguel,
+  textoMenuDownload,
   textoMenuDono,
   textoDono,
   comPrefixo,
@@ -97,6 +98,11 @@ import {
   textoListaAlugueis,
   textoStatusAluguel,
 } from './aluguel.js';
+import {
+  emojiPlataforma,
+  nomePlataforma,
+  validarLinkDownload,
+} from './downloads.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Chave da IA só no aparelho: .env local (não vai para o GitHub).
 carregarArquivoEnvIA(path.join(__dirname, '.env'));
@@ -684,6 +690,8 @@ const ultimoUsoIA = new Map();
 const ultimoAvisoIASemChave = new Map();
 // Aviso de grupo sem aluguel: no máximo 1 por minuto em cada grupo.
 const ultimoAvisoAluguelGrupo = new Map();
+// Um download de vídeo por conversa de cada vez (não travar o Termux).
+const downloadsEmAndamento = new Set();
 
 // Coleção de waifus persistida em arquivo (não vai para o GitHub).
 const ARQUIVO_WAIFUS = path.join(__dirname, 'waifus.json');
@@ -2067,6 +2075,13 @@ async function iniciar() {
         return;
       }
 
+      // !menudownload — menu de baixar TikTok, Instagram e YouTube.
+      if (comando === 'menudownload') {
+        const mencoesDownload = CONFIG.dono ? [CONFIG.dono] : [];
+        await responder(textoMenuDownload(CONFIG.dono, PREFIXO), { mentions: mencoesDownload });
+        return;
+      }
+
       // !ping
       if (comando === 'ping') {
         await responder(`🏓 pong!\n⏱️ Online há: ${formatarUptime(Date.now() - INICIO)}\n👻 A Sants Bot está viva... ou quase!`);
@@ -2327,32 +2342,92 @@ async function iniciar() {
         return;
       }
 
-      // !download / !tiktok / !yt / !baixar — PLACEHOLDER, não implementado.
-      // Baixar vídeo de TikTok / YouTube precisa de uma lib externa
-      // (ex.: yt-dlp, instalado no sistema, chamado via child_process)
-      // e pode violar os termos dessas plataformas. Por isso este bot
-      // NÃO baixa nada: ele só explica. Se quiser implementar um dia,
-      // o lugar é aqui — veja o bloco comentado abaixo.
-      //
-      // --- PLACEHOLDER COMENTADO (não execute sem entender os riscos) ---
-      // import { execFile } from 'node:child_process';
-      // // Exige: yt-dlp instalado no sistema (`pip install yt-dlp` ou apt).
-      // // execFile('yt-dlp', ['-f', 'mp4', url, '-o', 'video.mp4'], ...)
-      // // Depois: sock.sendMessage(chatId, { video: fs.readFileSync('video.mp4') })
-      // ------------------------------------------------------------------
-      if (comando === 'download' || comando === 'tiktok' || comando === 'yt' || comando === 'baixar') {
-        await responder(
-          [
-            '⬇️ Download de vídeo não está disponível nesta versão do bot.',
+      // !tiktok / !insta / !yt / !download — baixa vídeo com yt-dlp.
+      // Só link público de TikTok, Instagram ou YouTube; até 10 min,
+      // até 720p e 45 MB para caber no WhatsApp.
+      if (['download', 'baixar', 'tiktok', 'insta', 'instagram', 'yt', 'youtube'].includes(comando)) {
+        const validacao = validarLinkDownload(comando, args.join(' '));
+        if (!validacao.ok) {
+          if (validacao.motivo === 'troca') {
+            await responder(`⬇️ Esse link é do ${nomePlataforma(validacao.plataforma)}. Use !download <link> ou o comando certo. Veja !menudownload.`);
+          } else if (validacao.motivo === 'plataforma') {
+            await responder('⬇️ Só baixo link público de TikTok, Instagram ou YouTube. Veja !menudownload.');
+          } else {
+            await responder('⬇️ Use: !tiktok <link>, !insta <link>, !yt <link> ou !download <link>. Veja !menudownload.');
+          }
+          return;
+        }
+        if (downloadsEmAndamento.has(chatId)) {
+          await responder('⏳ Já estou baixando um vídeo aqui. Espera terminar para pedir outro.');
+          return;
+        }
+        try {
+          await execFileAsync('yt-dlp', ['--version']);
+        } catch {
+          await responder([
+            '⬇️ Para baixar vídeo, instale o yt-dlp no Termux:',
             '',
-            'Baixar vídeo de TikTok / YouTube precisa de uma ferramenta',
-            'externa (ex.: yt-dlp) e pode violar os termos dessas',
-            'plataformas — por isso o bot não baixa vídeo.',
+            'pip install yt-dlp',
             '',
-            '🎵 Para áudio, use: play <nome da música ou link>',
-            'O play baixa só o áudio do YouTube (precisa de yt-dlp).',
-          ].join('\n'),
-        );
+            'Depois tente de novo.',
+          ].join('\n'));
+          return;
+        }
+        downloadsEmAndamento.add(chatId);
+        const { url, plataforma } = validacao;
+        await responder(`${emojiPlataforma(plataforma)} Baixando do ${nomePlataforma(plataforma)}, aguarde...`);
+        const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+        const base = path.join(__dirname, `.download-${sufixo}`);
+        try {
+          await execFileAsync(
+            'yt-dlp',
+            [
+              '--no-playlist', '--no-warnings',
+              '--max-filesize', '45M',
+              '--match-filter', 'duration <= 600',
+              '-f', 'bv*[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4][height<=720]/b[height<=720]/b',
+              '--merge-output-format', 'mp4',
+              '-o', `${base}.%(ext)s`, url,
+            ],
+            { timeout: 240000 },
+          );
+          const arquivos = fs.readdirSync(__dirname)
+            .filter((f) => f.startsWith(`.download-${sufixo}.`))
+            .map((f) => path.join(__dirname, f));
+          if (arquivos.length === 0) {
+            await responder('⚠️ Não consegui baixar. O vídeo pode ser privado, maior que 10 minutos ou maior que 45 MB.');
+            return;
+          }
+          const arquivo = arquivos[0];
+          if (fs.statSync(arquivo).size > 50 * 1024 * 1024) {
+            await responder('⚠️ O vídeo ficou grande demais para enviar no WhatsApp.');
+            return;
+          }
+          await sock.sendMessage(
+            chatId,
+            {
+              video: fs.readFileSync(arquivo),
+              mimetype: 'video/mp4',
+              caption: `${emojiPlataforma(plataforma)} Baixado do ${nomePlataforma(plataforma)} pela Sants 👻`,
+            },
+            { quoted: msg },
+          );
+        } catch (e) {
+          console.error('Erro no download:', e.message);
+          const detalhe = String(e.stderr || e.message || '').toLowerCase();
+          if (/login|private|sign in|cookies/.test(detalhe)) {
+            await responder('🔒 Esse link pede login ou é privado. Só consigo baixar link público.');
+          } else {
+            await responder('⚠️ Não consegui baixar esse vídeo. Confira se o link é público e tente de novo.');
+          }
+        } finally {
+          downloadsEmAndamento.delete(chatId);
+          try {
+            for (const f of fs.readdirSync(__dirname)) {
+              if (f.startsWith(`.download-${sufixo}.`)) fs.unlinkSync(path.join(__dirname, f));
+            }
+          } catch {}
+        }
         return;
       }
 

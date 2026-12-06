@@ -8,3 +8,4 @@ gifs-cache/
 .sticker-*.jpg
 .sticker-*.webp
 .play-*.*
+.download-*.*
