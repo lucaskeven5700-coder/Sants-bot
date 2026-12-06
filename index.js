@@ -1163,14 +1163,39 @@ async function converterAudioParaOgg(buffer) {
   }
 }
 
+/** Duração real (ms) de um Ogg/Opus, medida com ffprobe. null se não der para medir. */
+async function duracaoOggMs(ogg) {
+  const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const tmp = path.join(__dirname, `.figsom-dur-${sufixo}.ogg`);
+  fs.writeFileSync(tmp, ogg);
+  try {
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v', 'error', '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1', tmp,
+    ]);
+    const s = parseFloat(stdout.trim());
+    return Number.isFinite(s) && s > 0 ? Math.round(s * 1000) : null;
+  } catch {
+    return null;
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
+}
+
 /** Sobe o áudio da figurinha (com o streamingSidecar). */
 async function subirAudioFigSom(sock, audio) {
+  // A duração que vai no AudioMessage é a do Ogg gerado, medida de verdade —
+  // a duração do vídeo pode não bater com a do áudio (ex.: vídeo sem som no
+  // começo/fim, ou metadado ausente), e o WhatsApp falha ao tocar quando não bate.
+  const duracaoMs = (await duracaoOggMs(audio)) ?? 1000;
+  const segundos = Math.max(1, Math.round(duracaoMs / 1000));
   const sound = await prepareWAMessageMedia(
-    { audio, mimetype: 'audio/ogg; codecs=opus', seconds: 1 },
+    { audio, mimetype: 'audio/ogg; codecs=opus', seconds: segundos },
     { upload: sock.waUploadToServer, mediaUploadTimeoutMs: 60000 },
   );
   const audioMessage = sound.audioMessage;
   if (!audioMessage?.mediaKey || !audioMessage.fileEncSha256) throw new Error('Falha ao preparar o áudio da figurinha.');
+  audioMessage.seconds = segundos;
   audioMessage.streamingSidecar = await criarSidecarAudio(audio, audioMessage.mediaKey, audioMessage.fileEncSha256);
   return audioMessage;
 }
@@ -1179,7 +1204,7 @@ async function subirAudioFigSom(sock, audio) {
  * Faz upload das duas mídias (ao mesmo tempo), monta a mensagem sonora
  * e envia. Devolve o id da mensagem enviada.
  */
-async function enviarFigSom(sock, chatId, { sticker, audio, duracaoMs, citado }) {
+async function enviarFigSom(sock, chatId, { sticker, audio, citado }) {
   if (!sock.user?.id) throw new Error('Socket ainda não autenticado.');
   const [visual, audioMessage] = await Promise.all([
     prepareWAMessageMedia(
@@ -1189,7 +1214,7 @@ async function enviarFigSom(sock, chatId, { sticker, audio, duracaoMs, citado })
     subirAudioFigSom(sock, audio),
   ]);
   if (!visual.stickerMessage) throw new Error('Falha ao preparar as mídias da figurinha.');
-  audioMessage.seconds = Math.max(1, Math.ceil(duracaoMs / 1000));
+  // audioMessage.seconds já vem com a duração real do Ogg (medida em subirAudioFigSom).
 
   const message = generateWAMessageFromContent(chatId, visual, { userJid: sock.user.id, quoted: citado });
   const content = message.message;
@@ -1868,7 +1893,6 @@ async function iniciar() {
           await enviarFigSom(sock, chatId, {
             sticker: webp,
             audio: ogg,
-            duracaoMs: Math.min(10000, Math.round((segundos || 5) * 1000)),
             citado: msg,
           });
         } catch (e) {
