@@ -264,6 +264,9 @@ export function textoMenuDono(dono, prefixo = '!') {
       '┃   ↳ Menu completo do aluguel por dias',
     ]),
     ...secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒', [
+      '┃ ⌁ !visualizar on/off',
+      '┃   ↳ Marca mensagens e status como vistos',
+      '┃',
       '┃ ⌁ !modopv on/off',
       '┃   ↳ No PV, só responde dono e subdona',
       '┃',

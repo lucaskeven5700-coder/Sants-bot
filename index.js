@@ -126,7 +126,7 @@ function carregarConfig() {
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
   // aluguelObrigatorio: quando ligado, grupo só funciona com aluguel ativo.
-  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [], pvSoDono: false };
+  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [], pvSoDono: false, autoVisualizar: false };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -147,6 +147,7 @@ function carregarConfig() {
         aluguelObrigatorio: salvo.aluguelObrigatorio === true,
         lembretes: Array.isArray(salvo.lembretes) ? salvo.lembretes : [],
         pvSoDono: salvo.pvSoDono === true,
+        autoVisualizar: salvo.autoVisualizar === true,
       };
     }
   } catch {}
@@ -1822,8 +1823,17 @@ async function iniciar() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages }) => {
+    // Auto-visualizar (!visualizar on): marca mensagens e status como
+    // vistos para não acumular notificação no número da Sants.
+    if (CONFIG.autoVisualizar) {
+      const chaves = (messages || [])
+        .filter((m) => m?.message && !m.key.fromMe && m.key.remoteJid)
+        .map((m) => m.key);
+      if (chaves.length) sock.readMessages(chaves).catch(() => {});
+    }
     const msg = messages[0];
     if (!msg.message || msg.key.fromMe) return;
+    if (msg.key.remoteJid === 'status@broadcast') return;
 
     const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
     // Grupo banido (!bangp): o bot ignora tudo o que vem de lá, em silêncio.
@@ -4410,6 +4420,26 @@ async function iniciar() {
         } catch {
           await responder('⚠️ Não consegui gerar o backup.');
         }
+        return;
+      }
+
+      // !visualizar on/off — marca mensagens e status como vistos.
+      if (comando === 'visualizar' || comando === 'autovisualizar') {
+        if (!souDonoOuSub) {
+          await responder('👁️ Só o dono ou a subdona podem ligar o auto-visualizar.');
+          return;
+        }
+        const modoVis = (args[0] || '').toLowerCase();
+        if (modoVis === 'on' || modoVis === '1') CONFIG.autoVisualizar = true;
+        else if (modoVis === 'off' || modoVis === '0') CONFIG.autoVisualizar = false;
+        else {
+          await responder(`👁️ Auto-visualizar mensagens e status: ${CONFIG.autoVisualizar ? 'ativado' : 'desativado'}.\nUse: !visualizar on/off`);
+          return;
+        }
+        salvarConfig();
+        await responder(CONFIG.autoVisualizar
+          ? '👁️ Auto-visualizar ativado: vou marcar mensagens e status como vistos para não acumular notificação.'
+          : '👁️ Auto-visualizar desativado.');
         return;
       }
 
