@@ -163,6 +163,7 @@ Atenção à privacidade: as mensagens que chamam a IA são enviadas ao provedor
 | `!setfigban` | Troca a figurinha de banir: responda uma figurinha com ele (dono e subdonas) |
 | `!delfigban` | Remove a figurinha personalizada e volta a fig BANIDO! original (dono e subdonas) |
 | `!mododono on/off` | No grupo, só o dono usa os comandos (só o dono) |
+| `!menualuguel` | Menu completo do aluguel por dias |
 | `!aluguelmodo on/off` | Liga/desliga a exigência de aluguel nos grupos (só o dono) |
 | `!alugar <dias>` | Ativa o aluguel do grupo por dias (só o dono; no privado, `!alugar <dias> <id do grupo>`) |
 | `!renovar <dias>` | Soma dias ao aluguel que ainda resta (só o dono) |

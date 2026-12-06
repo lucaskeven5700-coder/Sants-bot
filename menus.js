@@ -56,6 +56,9 @@ export function textoMenu(dono, prefixo = '!') {
       '┃',
       '┃ ⌁ !menudono',
       '┃   ↳ Comandos do dono do bot',
+      '┃',
+      '┃ ⌁ !menualuguel',
+      '┃   ↳ Aluguel da Sants por dias',
     ]),
     ...secaoMenu('𝐒𝐈𝐒𝐓𝐄𝐌𝐀', [
       '┃ ⌁ !ping',
@@ -218,21 +221,8 @@ export function textoMenuDono(dono, prefixo = '!') {
       '┃   ↳ Remove a fig personalizada e volta a original',
     ]),
     ...secaoMenu('𝐀𝐋𝐔𝐆𝐔𝐄𝐋', [
-      '┃ ⌁ !aluguelmodo on/off',
-      '┃   ↳ Exige aluguel ativo nos grupos (só o dono)',
-      '┃',
-      '┃ ⌁ !alugar <dias>',
-      '┃   ↳ Ativa/renova o aluguel deste grupo (só o dono)',
-      '┃ ⌁ !renovar <dias>',
-      '┃   ↳ Soma dias ao aluguel (só o dono)',
-      '┃ ⌁ !aluguel',
-      '┃   ↳ Status e vencimento do aluguel',
-      '┃ ⌁ !cancelaraluguel',
-      '┃   ↳ Cancela o aluguel do grupo (só o dono)',
-      '┃ ⌁ !grupolivre',
-      '┃   ↳ Grupo vitalício, sem vencimento (só o dono)',
-      '┃ ⌁ !listaaluguel',
-      '┃   ↳ Lista os aluguéis (só o dono)',
+      '┃ ⌁ !menualuguel',
+      '┃   ↳ Menu completo do aluguel por dias',
     ]),
     ...secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒', [
       '┃ ⌁ !mododono on/off',
@@ -254,6 +244,48 @@ export function textoMenuDono(dono, prefixo = '!') {
       '┃',
       '┃ ⌁ !reiniciar / !restart',
       '┃   ↳ Reinicialização do bot (dono e subdonas)',
+    ]),
+    ...rodapeMenu(),
+  ].join('\n'), prefixo);
+}
+
+// ---------------------------------------------------------------------------
+// Menu de aluguel — a Sants alugada por dias para outros grupos.
+// ---------------------------------------------------------------------------
+export function textoMenuAluguel(dono, prefixo = '!') {
+  return comPrefixo([
+    ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', dono),
+    ...secaoMenu('𝐂𝐎𝐌𝐎 𝐅𝐔𝐍𝐂𝐈𝐎𝐍𝐀', [
+      '┃ 👻 A Sants funciona no grupo',
+      '┃ enquanto o aluguel estiver ativo.',
+      '┃',
+      '┃ ⏳ Ela avisa 3 dias antes de vencer',
+      '┃ e também quando vence.',
+      '┃',
+      '┃ 👑 Para ativar ou renovar,',
+      '┃ fale com o dono: !dono',
+    ]),
+    ...secaoMenu('𝐂𝐎𝐌𝐀𝐍𝐃𝐎𝐒', [
+      '┃ ⌁ !aluguel',
+      '┃   ↳ Status, tempo restante e vencimento',
+      '┃',
+      '┃ ⌁ !alugar <dias>',
+      '┃   ↳ Ativa o aluguel deste grupo (só o dono)',
+      '┃',
+      '┃ ⌁ !renovar <dias>',
+      '┃   ↳ Soma dias ao tempo restante (só o dono)',
+      '┃',
+      '┃ ⌁ !cancelaraluguel',
+      '┃   ↳ Cancela o aluguel do grupo (só o dono)',
+      '┃',
+      '┃ ⌁ !grupolivre',
+      '┃   ↳ Grupo vitalício, sem vencimento (só o dono)',
+      '┃',
+      '┃ ⌁ !listaaluguel',
+      '┃   ↳ Lista todos os aluguéis (só o dono)',
+      '┃',
+      '┃ ⌁ !aluguelmodo on/off',
+      '┃   ↳ Liga/desliga a exigência de aluguel (só o dono)',
     ]),
     ...rodapeMenu(),
   ].join('\n'), prefixo);

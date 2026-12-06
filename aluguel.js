@@ -109,5 +109,5 @@ export function textoStatusAluguel(valor, { obrigatorio = false, prefixo = '!', 
 export function podeUsarGrupo({ obrigatorio = false, aluguel = null, souDonoOuSub = false, comando = null, agora = Date.now() } = {}) {
   if (!obrigatorio || souDonoOuSub) return true;
   if (aluguelAtivo(aluguel, agora)) return true;
-  return comando === 'aluguel' || comando === 'dono';
+  return comando === 'aluguel' || comando === 'menualuguel' || comando === 'dono';
 }

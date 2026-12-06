@@ -59,6 +59,7 @@ import {
   textoMenu,
   textoMenuAdm,
   textoMenuBrincadeiras,
+  textoMenuAluguel,
   textoMenuDono,
   textoDono,
   comPrefixo,
@@ -2041,6 +2042,13 @@ async function iniciar() {
       if (comando === 'menudono' || comando === 'dono2') {
         const mencoesDono = CONFIG.dono ? [CONFIG.dono] : [];
         await responder(textoMenuDono(CONFIG.dono, PREFIXO), { mentions: mencoesDono });
+        return;
+      }
+
+      // !menualuguel — menu do aluguel por dias.
+      if (comando === 'menualuguel') {
+        const mencoesAluguel = CONFIG.dono ? [CONFIG.dono] : [];
+        await responder(textoMenuAluguel(CONFIG.dono, PREFIXO), { mentions: mencoesAluguel });
         return;
       }
 
