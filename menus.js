@@ -188,6 +188,17 @@ export function textoMenuDono(dono) {
       '┃ ⌁ !setfigban',
       '┃   ↳ Troca a figurinha de banir (dono e subdonos)',
     ]),
+    ...secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒', [
+      '┃ ⌁ !mododono on/off',
+      '┃   ↳ No grupo, só o dono usa os comandos',
+      '┃',
+      '┃ ⌁ !bangp',
+      '┃   ↳ Bane o grupo de usar o bot (só o dono)',
+      '┃ ⌁ !desbangp <id do grupo>',
+      '┃   ↳ Desbane o grupo (rode no privado com o bot)',
+      '┃ ⌁ !listabangp',
+      '┃   ↳ Lista os grupos banidos',
+    ]),
     ...secaoMenu('𝐒𝐈𝐒𝐓𝐄𝐌𝐀', [
       '┃ ⌁ !bc <mensagem>',
       '┃   ↳ Transmite para todos os grupos (dono e subdonos)',

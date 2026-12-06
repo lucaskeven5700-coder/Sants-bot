@@ -72,7 +72,8 @@ const CAMINHO_CONFIG = path.join(__dirname, 'config.json');
 function carregarConfig() {
   // grupos: configurações por grupo (antis, mutes, blacklist,
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
-  const padrao = { dono: null, subdonos: [], prefixo: '!', figBanHash: null, grupos: {} };
+  // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
+  const padrao = { dono: null, subdonos: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [] };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -86,6 +87,7 @@ function carregarConfig() {
         prefixo: typeof salvo.prefixo === 'string' && salvo.prefixo ? salvo.prefixo : '!',
         figBanHash: typeof salvo.figBanHash === 'string' ? salvo.figBanHash : null,
         grupos: salvo.grupos && typeof salvo.grupos === 'object' ? salvo.grupos : {},
+        gruposBanidos: Array.isArray(salvo.gruposBanidos) ? salvo.gruposBanidos : [],
       };
     }
   } catch {}
@@ -111,6 +113,7 @@ function configGrupo(chatId) {
     antilink: false, antipay: false, antifantasma: false,
     antipalavrao: false, autofigu: false, welcome: false,
     antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
+    soDono: false,
     mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
     atividade: {}, fecharEm: null, abrirEm: null,
   };
@@ -883,6 +886,8 @@ async function iniciar() {
     if (!msg.message || msg.key.fromMe) return;
 
     const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
+    // Grupo banido (!bangp): o bot ignora tudo o que vem de lá, em silêncio.
+    if (chatId.endsWith('@g.us') && (CONFIG.gruposBanidos || []).includes(chatId)) return;
     const remetente = msg.key.participant || chatId; // quem enviou
     // Baileys 7: o remetente pode vir como LID (@lid) e o número de
     // telefone fica no campo alternativo (participantAlt / remoteJidAlt).
@@ -1018,7 +1023,17 @@ async function iniciar() {
     // manda a fig marcando a pessoa) e o bot expulsa ela do grupo.
     // A fig é reconhecida pelo hash do arquivo (fileSha256): só a fig
     // de banido dispara isso, qualquer outra figurinha é ignorada.
+    // Modo só dono (!mododono): no grupo, só o dono usa os comandos
+    // (e o ban por figurinha). As proteções automáticas (anti-link etc.)
+    // continuam valendo para todo mundo.
     const stickerMsg = msg.message?.stickerMessage;
+    if (ehGrupoMsg && configGrupo(chatId).soDono && !souDono && (interpretado || stickerMsg)) {
+      await sock.sendMessage(chatId, {
+        text: `👑 @${remetente.split('@')[0]} o bot está no modo só dono neste grupo.`,
+        mentions: [remetente],
+      }).catch(() => {});
+      return;
+    }
     if (stickerMsg) {
       const hashFigBan = await obterHashFigBan();
       if (hashFigBan && ehFigBan(stickerMsg, hashFigBan)) {
@@ -1834,6 +1849,7 @@ async function iniciar() {
             `🖼️ Autofigu: ${sim(g.autofigu)}\n` +
             `👋 Boas-vindas: ${sim(g.welcome)}\n` +
             `🎲 Brincadeiras: ${sim(g.brincadeiras)}\n` +
+            `👑 Modo só dono: ${sim(g.soDono)}\n` +
             `⏱️ Cooldown: ${g.cooldownSeg}s\n` +
             `🔇 Silenciados: ${g.mutes.length}\n` +
             `🚫 Blacklist: ${g.blacklist.length}`,
@@ -2078,6 +2094,100 @@ async function iniciar() {
         } catch {
           await responder('⚠️ Não consegui gerar o backup.');
         }
+        return;
+      }
+
+      // !mododono on/off — no grupo, só o dono usa os comandos do bot.
+      if (comando === 'mododono' || comando === 'sodono') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode ligar o modo só dono.');
+          return;
+        }
+        if (!ehGrupo(chatId)) {
+          await responder('👑 O modo só dono só faz sentido em grupo.');
+          return;
+        }
+        const v = (args[0] || '').toLowerCase();
+        const g = configGrupo(chatId);
+        if (['on', '1', 'ligar', 'ativar'].includes(v)) {
+          g.soDono = true;
+          salvarConfig();
+          await responder('👑 Modo só dono ativado neste grupo. Só o dono pode usar os comandos agora.');
+        } else if (['off', '0', 'desligar', 'desativar'].includes(v)) {
+          g.soDono = false;
+          salvarConfig();
+          await responder('👑 Modo só dono desativado neste grupo. Todo mundo pode usar o bot de novo.');
+        } else {
+          await responder(`👑 Modo só dono: ${g.soDono ? 'ativado' : 'desativado'}.\nUse: !mododono on/off`);
+        }
+        return;
+      }
+
+      // !bangp [id] — bane um grupo de usar o bot (só o dono).
+      // Sem id, bane o grupo onde o comando foi enviado.
+      if (comando === 'bangp' || comando === 'bangrupo') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode banir um grupo.');
+          return;
+        }
+        const arg = (args[0] || '').replace(/[^0-9@.]/g, '');
+        let gid = '';
+        if (arg.includes('@g.us')) gid = arg;
+        else if (/^\d+$/.test(arg)) gid = `${arg}@g.us`;
+        else if (ehGrupo(chatId)) gid = chatId;
+        if (!gid) {
+          await responder('🚫 Use: !bangp (neste grupo) ou !bangp <id do grupo>.');
+          return;
+        }
+        if (!CONFIG.gruposBanidos) CONFIG.gruposBanidos = [];
+        if (!CONFIG.gruposBanidos.includes(gid)) {
+          CONFIG.gruposBanidos.push(gid);
+          salvarConfig();
+        }
+        await responder(`🚫 Grupo banido de usar o bot: ${gid}`);
+        return;
+      }
+
+      // !desbangp [id] — desbane um grupo (só o dono).
+      // Precisa do id (rode no privado com o bot): um grupo banido não
+      // consegue mandar o comando de dentro dele, porque o bot ignora tudo.
+      if (comando === 'desbangp' || comando === 'unbangp') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode desbanir um grupo.');
+          return;
+        }
+        const arg = (args[0] || '').replace(/[^0-9@.]/g, '');
+        let gid = '';
+        if (arg.includes('@g.us')) gid = arg;
+        else if (/^\d+$/.test(arg)) gid = `${arg}@g.us`;
+        else if (ehGrupo(chatId)) gid = chatId;
+        if (!gid) {
+          await responder('✅ Use: !desbangp <id do grupo> (rode no privado com o bot). Veja os ids com !listabangp.');
+          return;
+        }
+        const antes = (CONFIG.gruposBanidos || []).length;
+        CONFIG.gruposBanidos = (CONFIG.gruposBanidos || []).filter((id) => id !== gid);
+        if (CONFIG.gruposBanidos.length === antes) {
+          await responder(`✅ O grupo ${gid} não estava banido.`);
+          return;
+        }
+        salvarConfig();
+        await responder(`✅ Grupo desbanido: ${gid}. O bot volta a funcionar lá.`);
+        return;
+      }
+
+      // !listabangp — lista os grupos banidos (só o dono).
+      if (comando === 'listabangp') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode ver a lista de grupos banidos.');
+          return;
+        }
+        const lista = CONFIG.gruposBanidos || [];
+        if (lista.length === 0) {
+          await responder('✅ Nenhum grupo banido.');
+          return;
+        }
+        await responder(`🚫 *Grupos banidos (${lista.length}):*\n${lista.map((id) => `• ${id}`).join('\n')}\n\nPara desbanir: !desbangp <id>`);
         return;
       }
 

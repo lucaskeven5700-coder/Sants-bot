@@ -126,6 +126,10 @@ Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com m
 | `!subdonos` | Lista os subdonos |
 | `!setprefix <símbolo>` | Muda o prefixo do bot (dono e subdonos) |
 | `!setfigban` | Troca a figurinha de banir: responda uma figurinha com ele (dono e subdonos) |
+| `!mododono on/off` | No grupo, só o dono usa os comandos (só o dono) |
+| `!bangp` | Bane o grupo de usar o bot (só o dono) |
+| `!desbangp <id do grupo>` | Desbane o grupo — rode no privado com o bot (só o dono) |
+| `!listabangp` | Lista os grupos banidos (só o dono) |
 | `!bc <mensagem>` | Transmite a mensagem para todos os grupos do bot (dono e subdonos) |
 | `!backup` | Envia o resumo + o arquivo `config.json` (só o dono) |
 | `!reiniciar` / `!restart` | Reinicia o bot (dono e subdonos) — depois rode `npm start` de novo no Termux |
