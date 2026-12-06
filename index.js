@@ -27,22 +27,26 @@
  * principal. Veja o README.md.
  */
 
-const {
-  default: makeWASocket,
+// Baileys 7.x é ESM-only — por isso o bot usa import, não require.
+// A sessão salva na pasta auth/ continua valendo: o 7.x lê o mesmo
+// formato do 6.x, então NÃO precisa apagar a auth nem reconectar.
+import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   fetchLatestWaWebVersion,
   useMultiFileAuthState,
   downloadMediaMessage,
-} = require('@whiskeysockets/baileys');
-const qrcode = require('qrcode-terminal');
-const pino = require('pino');
-const readline = require('readline');
-const fs = require('fs');
-const path = require('path');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
+} from '@whiskeysockets/baileys';
+import qrcode from 'qrcode-terminal';
+import pino from 'pino';
+import readline from 'node:readline';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const CAMINHO_CONFIG = path.join(__dirname, 'config.json');
 // Config do bot — salva em config.json (não vai para o GitHub):
@@ -118,12 +122,13 @@ const CAMINHO_FOTO_MENU = path.join(__dirname, 'menu.jpg');
 // Foto do menu embutida (menu-image.js, base64) — o GitHub do bot
 // não aceita enviar JPG binário pelo conector, por isso a foto vai
 // embutida em texto. Se existir um menu.jpg na pasta, ele tem prioridade.
-function obterFotoMenu() {
+async function obterFotoMenu() {
   try {
     if (fs.existsSync(CAMINHO_FOTO_MENU)) return fs.readFileSync(CAMINHO_FOTO_MENU);
   } catch {}
   try {
-    const base64 = require('./menu-image.js');
+    const mod = await import('./menu-image.js');
+    const base64 = mod.default;
     if (typeof base64 === 'string' && base64.length > 1000) return Buffer.from(base64, 'base64');
   } catch {}
   return null;
@@ -567,7 +572,7 @@ function ehAdmin(participantes, userId) {
  */
 async function converterParaSticker(buffer) {
   try {
-    const sharp = require('sharp');
+    const { default: sharp } = await import('sharp');
     return await sharp(buffer)
       .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 80 })
@@ -615,8 +620,7 @@ function extrairAlvo(msg, partes) {
 // ---------------------------------------------------------------------------
 // Por que buscar a versão do WhatsApp Web?
 // O WhatsApp rejeita com erro 405 quando o bot anuncia uma versão antiga
-// do WhatsApp Web. O fetchLatestBaileysVersion() do Baileys 6.7.x está
-// quebrado (o arquivo no GitHub mudou de lugar, dá 404) e devolve a versão
+// do WhatsApp Web. O fetchLatestBaileysVersion() pode devolver a versão
 // velha embutida no pacote. Já o fetchLatestWaWebVersion() lê a versão
 // atual de web.whatsapp.com e funciona. Por isso tentamos ele primeiro
 // e só usamos o outro como reserva, checando isLatest.
@@ -760,6 +764,14 @@ async function iniciar() {
 
     const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
     const remetente = msg.key.participant || chatId; // quem enviou
+    // Baileys 7: o remetente pode vir como LID (@lid) e o número de
+    // telefone fica no campo alternativo (participantAlt / remoteJidAlt).
+    // O dono/subdono pode estar salvo com o número — por isso as
+    // verificações de dono consideram as duas formas.
+    const remetenteAlt = msg.key.participantAlt || msg.key.remoteJidAlt || null;
+    const souDono = ehDono(remetente) || (remetenteAlt ? ehDono(remetenteAlt) : false);
+    const souDonoOuSub =
+      souDono || ehSubdono(remetente) || (remetenteAlt ? ehSubdono(remetenteAlt) : false);
     const texto = extrairTexto(msg);
     // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
     // Texto normal de conversa devolve null e o bot ignora em silêncio.
@@ -775,7 +787,7 @@ async function iniciar() {
     try {
       // !menu e !ajuda — com a foto do poster Sants
       if (comando === 'menu' || comando === 'ajuda') {
-        const fotoMenu = obterFotoMenu();
+        const fotoMenu = await obterFotoMenu();
         if (fotoMenu) {
           try {
             await sock.sendMessage(
@@ -955,7 +967,7 @@ async function iniciar() {
       // o lugar é aqui — veja o bloco comentado abaixo.
       //
       // --- PLACEHOLDER COMENTADO (não execute sem entender os riscos) ---
-      // const { execFile } = require('child_process');
+      // import { execFile } from 'node:child_process';
       // // Exige: yt-dlp instalado no sistema (`pip install yt-dlp` ou apt).
       // // execFile('yt-dlp', ['-f', 'mp4', url, '-o', 'video.mp4'], ...)
       // // Depois: sock.sendMessage(chatId, { video: fs.readFileSync('video.mp4') })
@@ -1298,7 +1310,7 @@ async function iniciar() {
           await responder('👑 Ainda não tem dono. O primeiro !setdono precisa ser no privado com o bot, não no grupo.');
           return;
         }
-        if (CONFIG.dono && !ehDono(remetente)) {
+        if (CONFIG.dono && !souDono) {
           await responder('👑 Só o dono do bot pode mudar o dono. Veja quem é com !dono');
           return;
         }
@@ -1315,7 +1327,7 @@ async function iniciar() {
 
       // !addsubdono — adiciona um subdono (só o dono).
       if (comando === 'addsubdono') {
-        if (!ehDono(remetente)) {
+        if (!souDono) {
           await responder('👑 Só o dono do bot pode adicionar subdono.');
           return;
         }
@@ -1338,7 +1350,7 @@ async function iniciar() {
 
       // !delsubdono — remove um subdono (só o dono).
       if (comando === 'delsubdono') {
-        if (!ehDono(remetente)) {
+        if (!souDono) {
           await responder('👑 Só o dono do bot pode remover subdono.');
           return;
         }
@@ -1364,7 +1376,7 @@ async function iniciar() {
 
       // !setprefix — muda o prefixo do bot (dono e subdonos).
       if (comando === 'setprefix') {
-        if (!ehDonoOuSub(remetente)) {
+        if (!souDonoOuSub) {
           await responder('👑 Só o dono (ou subdono) pode mudar o prefixo do bot.');
           return;
         }
@@ -1383,7 +1395,7 @@ async function iniciar() {
       // !bc / !transmitir — transmite uma mensagem para todos os grupos
       // do bot (dono e subdonos).
       if (comando === 'bc' || comando === 'transmitir') {
-        if (!ehDonoOuSub(remetente)) {
+        if (!souDonoOuSub) {
           await responder('👑 Só o dono (ou subdono) pode transmitir mensagem.');
           return;
         }
@@ -1414,7 +1426,7 @@ async function iniciar() {
       // !reiniciar — reinicia o bot (dono e subdonos).
       // O processo sai; no Termux, rode npm start de novo para ligar.
       if (comando === 'reiniciar') {
-        if (!ehDonoOuSub(remetente)) {
+        if (!souDonoOuSub) {
           await responder('👑 Só o dono (ou subdono) pode reiniciar o bot.');
           return;
         }
