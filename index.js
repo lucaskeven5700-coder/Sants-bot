@@ -746,6 +746,53 @@ async function converterVideoParaSticker(buffer) {
   }
 }
 
+/**
+ * Escreve o nome do pack e o autor no EXIF de um webp de figurinha.
+ * O Baileys 7 NÃO grava EXIF: os campos packname/author do sendMessage
+ * são ignorados (não existem no código do Baileys 7.1.0) — por isso o
+ * `take` não trocava o nome. O bot grava o EXIF ele mesmo antes de
+ * mandar a figurinha. Se o buffer não for webp, devolve ele intacto.
+ * O EXIF antigo (da figurinha original) é substituído, não duplicado.
+ */
+function escreverExifFigurinha(buffer, packname, author) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return buffer;
+  if (buffer.toString('ascii', 0, 4) !== 'RIFF' || buffer.toString('ascii', 8, 12) !== 'WEBP') return buffer;
+  const json = JSON.stringify({
+    'sticker-pack-id': `sants-bot-${String(packname).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pack'}`,
+    'sticker-pack-name': packname,
+    'sticker-pack-publisher': author,
+    'android-app-store-link': 'https://play.google.com/store/apps/details?id=com.whatsapp',
+    'ios-app-store-link': 'https://apps.apple.com/app/whatsapp-messenger/id310633997',
+  });
+  const jsonBuf = Buffer.from(json, 'utf8');
+  // Cabeçalho TIFF do EXIF (22 bytes; bytes 14-17 = tamanho do JSON).
+  const cabecalho = Buffer.from([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00]);
+  cabecalho.writeUInt32LE(jsonBuf.length, 14);
+  const dadosExif = Buffer.concat([cabecalho, jsonBuf]);
+  const chunkExif = Buffer.alloc(8 + dadosExif.length + (dadosExif.length % 2));
+  chunkExif.write('EXIF', 0, 'ascii');
+  chunkExif.writeUInt32LE(dadosExif.length, 4);
+  dadosExif.copy(chunkExif, 8);
+  // Percorre os chunks: descarta EXIF antigo e insere o novo depois
+  // do VP8X (ou depois do primeiro chunk, se não houver VP8X).
+  const partes = [buffer.subarray(0, 12)];
+  let offset = 12;
+  let inserido = false;
+  while (offset + 8 <= buffer.length) {
+    const tag = buffer.toString('ascii', offset, offset + 4);
+    const tamanho = buffer.readUInt32LE(offset + 4);
+    const fim = offset + 8 + tamanho + (tamanho % 2);
+    if (tag === 'EXIF') { offset = fim; continue; }
+    partes.push(buffer.subarray(offset, Math.min(fim, buffer.length)));
+    if (!inserido && tag === 'VP8X') { partes.push(chunkExif); inserido = true; }
+    offset = fim;
+  }
+  if (!inserido) partes.splice(2, 0, chunkExif);
+  const saida = Buffer.concat(partes);
+  saida.writeUInt32LE(saida.length - 8, 4); // tamanho do RIFF
+  return saida;
+}
+
 // GIFs de anime para as ações (!beijo, !tapa...): categoria da API
 // gratuita nekos.best (sem chave) para cada ação que tem equivalente.
 // O !foda usa 'kabedon' (encurralar na parede, clássico romântico de
@@ -1443,7 +1490,7 @@ async function iniciar() {
         try {
           const bufAf = await downloadMediaMessage(msg, 'buffer', {});
           const webpAf = bufAf ? await converterParaSticker(bufAf) : null;
-          if (webpAf) await sock.sendMessage(chatId, { sticker: webpAf }, { quoted: msg });
+          if (webpAf) await sock.sendMessage(chatId, { sticker: escreverExifFigurinha(webpAf, 'Sants Bot', 'Sants') }, { quoted: msg });
         } catch {}
         return;
       }
@@ -1642,7 +1689,8 @@ async function iniciar() {
             : '⚠️ Não consegui criar a figurinha. Confira se a imagem é válida ou rode `npm install sharp` no Termux e tente de novo.');
           return;
         }
-        await sock.sendMessage(chatId, { sticker: webp }, { quoted: msg });
+        const webpComExif = escreverExifFigurinha(webp, 'Sants Bot', 'Sants');
+        await sock.sendMessage(chatId, { sticker: webpComExif }, { quoted: msg });
         return;
       }
 
@@ -1742,11 +1790,10 @@ async function iniciar() {
           : msg;
         const buffer = await downloadMediaMessage(mensagemSticker, 'buffer', {});
         const [pack, autor] = args.join(' ').split('|').map((s) => s.trim());
-        await sock.sendMessage(
-          chatId,
-          { sticker: buffer, packname: pack || 'Sants Bot', author: autor || 'Sants' },
-          { quoted: msg },
-        );
+        // O nome vai gravado no EXIF do arquivo (o Baileys ignora
+        // packname/author no envio — ver escreverExifFigurinha).
+        const bufferComExif = escreverExifFigurinha(buffer, pack || 'Sants Bot', autor || 'Sants');
+        await sock.sendMessage(chatId, { sticker: bufferComExif }, { quoted: msg });
         return;
       }
 
