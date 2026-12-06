@@ -2560,8 +2560,8 @@ async function iniciar() {
         return;
       }
 
-      // !rebaixar @pessoa — tira a administração de alguém.
-      if (comando === 'rebaixar' || comando === 'demote') {
+      // !rebaixar @pessoa — tira a administração de alguém (vira membro comum).
+      if (comando === 'rebaixar' || comando === 'demote' || comando === 'sermembro') {
         if (!(await exigeAdminGrupo())) return;
         const alvo = extrairAlvo(msg, partes);
         if (!alvo) {
@@ -2893,7 +2893,7 @@ async function iniciar() {
       }
 
       // !promover — vira admin do grupo (só admins, só em grupo).
-      if (comando === 'promover' || comando === 'promote') {
+      if (comando === 'promover' || comando === 'promote' || comando === 'seradm') {
         if (!ehGrupo(chatId)) {
           await responder('🛡️ O !promover só funciona em grupo.');
           return;

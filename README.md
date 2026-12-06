@@ -69,8 +69,8 @@ Exemplo:
 | `!kick @pessoa` | Remove a pessoa do grupo (ou responda a mensagem dela com `!kick`) |
 | `!ban @pessoa` | Mesmo que `!kick`, e manda a figurinha de banido |
 | Responder com a fig BANIDO! | Bane quem você marcou com a figurinha |
-| `!promover @pessoa` | Vira admin do grupo (ou responda a mensagem dela com `!promover`) |
-| `!rebaixar @pessoa` | Tira a administração de alguém |
+| `!promover @pessoa` | Vira admin do grupo (ou responda a mensagem dela com `!promover`); apelido: `!seradm` |
+| `!rebaixar @pessoa` | Tira a administração de alguém (vira membro comum); apelido: `!sermembro` |
 | `!fechargp` / `fechar gp` | Fecha o grupo — só admins podem mandar mensagem |
 | `!abrirgp` / `abrir gp` | Abre o grupo de novo — todo mundo pode falar |
 | `!grupo f` / `!grupo a` | Fecha / abre o grupo |
