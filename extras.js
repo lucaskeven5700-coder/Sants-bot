@@ -20,7 +20,7 @@ export function novoJogadorRpg() {
     moedas: 100, banco: 0, xp: 0, inventario: {},
     ultimoDaily: 0, ultimoTrabalho: 0, ultimoRoubo: 0,
     casadoCom: null, pedidoCasamentoDe: null,
-    relacionamento: null, pedidoNamoroDe: null,
+    relacionamento: null, pedidoNamoroDe: null, antiRouboAte: 0,
   };
 }
 

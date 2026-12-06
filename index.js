@@ -2651,7 +2651,7 @@ async function iniciar() {
       // ---- Pacote completo: RPG, relacionamento, jogos, utilidades e mídia ----
       const comandosExtras = [
         'carteira','saldo','perfilrpg','daily','diario','trabalhar','depositar','sacar',
-        'transferir','roubar','rankricos','loja','comprar','inventario','usar','slots',
+        'transferir','roubar','antiroubo','rankricos','loja','comprar','inventario','usar','slots',
         'verdade','desafio','velha','jogada','forca','chute','confess',
         'namorar','aceitarnamoro','recusarnamoro','relacionamento','casar',
         'aceitarcasamento','divorcio','terminar','presentear',
@@ -2762,8 +2762,12 @@ async function iniciar() {
             await responder(`🦹 A polícia está de olho. Tente em ${Math.ceil(espera / 60000)} min.`);
             return;
           }
-          eu.ultimoRoubo = Date.now();
           const vitima = jogadorRpg(RPG, alvo);
+          if ((vitima.antiRouboAte || 0) > Date.now()) {
+            await responder(`🛡️ @${alvo.split('@')[0]} está com o anti-roubo ativado. Ninguém rouba essa carteira!`, { mentions: [alvo] });
+            return;
+          }
+          eu.ultimoRoubo = Date.now();
           if (Math.random() < 0.45 && vitima.moedas > 0) {
             const roubado = Math.max(1, Math.floor(vitima.moedas * (0.1 + Math.random() * 0.2)));
             vitima.moedas -= roubado;
@@ -2776,6 +2780,28 @@ async function iniciar() {
             salvarRpgAgora();
             await responder(`🚨 Você foi pego tentando roubar @${alvo.split('@')[0]} e pagou ${formatarMoedas(multa)} de multa.`, { mentions: [alvo] });
           }
+          return;
+        }
+        if (comando === 'antiroubo') {
+          const restante = (eu.antiRouboAte || 0) - Date.now();
+          if ((args[0] || '').toLowerCase() === 'status') {
+            await responder(restante > 0
+              ? `🛡️ Anti-roubo ativado por mais ${Math.ceil(restante / 3600000)}h. Ninguém rouba sua carteira.`
+              : '🛡️ Anti-roubo desligado. Ative com !antiroubo (200 moedas por 24h).');
+            return;
+          }
+          if (restante > 0) {
+            await responder(`🛡️ Seu anti-roubo já está ativado por mais ${Math.ceil(restante / 3600000)}h.`);
+            return;
+          }
+          if (eu.moedas < 200) {
+            await responder(`🛡️ O anti-roubo custa 200 moedas por 24h. Você tem ${formatarMoedas(eu.moedas)} na carteira.`);
+            return;
+          }
+          eu.moedas -= 200;
+          eu.antiRouboAte = Date.now() + 24 * 60 * 60 * 1000;
+          salvarRpgAgora();
+          await responder('🛡️ Anti-roubo ativado por 24h! Ninguém consegue roubar sua carteira nesse tempo.');
           return;
         }
         if (comando === 'rankricos') {

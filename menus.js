@@ -389,6 +389,8 @@ export function textoMenuRpg(dono, prefixo = '!') {
       '┃   ↳ Enviar moedas',
       '┃ ⌁ !roubar @pessoa',
       '┃   ↳ Tentar roubar moedas',
+      '┃ ⌁ !antiroubo',
+      '┃   ↳ Proteção contra roubo por 24h (200 moedas)',
       '┃ ⌁ !rankricos',
       '┃   ↳ Top 10 mais ricos',
     ]),
