@@ -1,0 +1,419 @@
+// Menus do Sants Bot — textos e dados das brincadeiras.
+// Estilo organizado igual ao TedBot (índice de submenus), mas na
+// temática do Sants Bot. Funções puras, para facilitar os testes.
+
+// ---------------------------------------------------------------------------
+// Cabeçalho dos menus (data, hora e dono, como no menu do TedBot).
+// ---------------------------------------------------------------------------
+function cabecalhoMenu(titulo, dono) {
+  const agora = new Date();
+  const data = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric',
+  }).format(agora);
+  const hora = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).format(agora);
+  const donoTxt = dono ? `@${String(dono).split('@')[0]}` : 'não definido';
+  return [
+    '┏╾═╼❋╾═╼⟡╾═╼❋╾═╼┓',
+    '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
+    `┃ ⟡ ${titulo} ⟡`,
+    `┃ 𖦹 ${data}`,
+    `┃ 𖦹 ${hora}`,
+    `┃ 𖦹 Dono: ${donoTxt}`,
+    '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
+  ];
+}
+
+function rodapeMenu() {
+  return ['┣┄┅┄┅┄┅┄┅┄┅┄┄┫', '┗╾═╼❋╾═╼⟡╾═╼❋╾═╼┛'];
+}
+
+function secaoMenu(titulo, linhas) {
+  return [`┃ ❖ ${titulo} ❖`, '┣┄┄┄┄┄┄┄┄┄┄┄┄┄┄┫', ...linhas, '┣┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┫'];
+}
+
+// ---------------------------------------------------------------------------
+// Menu principal — índice dos submenus + sistema.
+// ---------------------------------------------------------------------------
+export function textoMenu(dono) {
+  return [
+    ...cabecalhoMenu('𝐒𝐀𝐍𝐓𝐒 𝐁𝐎𝐓', dono),
+    ...secaoMenu('𝐏𝐑𝐈𝐍𝐂𝐈𝐏𝐀𝐋', [
+      '┃ ⌁ !menuadm',
+      '┃   ↳ Comandos de admin do grupo',
+      '┃',
+      '┃ ⌁ !brincadeiras',
+      '┃   ↳ Jogos, rankings e medidores',
+      '┃',
+      '┃ ⌁ !menudono',
+      '┃   ↳ Comandos do dono do bot',
+    ]),
+    ...secaoMenu('𝐒𝐈𝐒𝐓𝐄𝐌𝐀', [
+      '┃ ⌁ !ping',
+      '┃   ↳ Responde pong + tempo online',
+      '┃',
+      '┃ ⌁ !figurinha',
+      '┃   ↳ Responda uma imagem com este comando',
+      '┃',
+      '┃ ⌁ !play <música>',
+      '┃   ↳ Baixa o áudio do YouTube',
+      '┃',
+      '┃ ⌁ !menu',
+      '┃   ↳ Mostra este menu',
+    ]),
+    ...rodapeMenu(),
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Menu de admin.
+// ---------------------------------------------------------------------------
+export function textoMenuAdm(dono) {
+  return [
+    ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐀𝐃𝐌𝐈𝐍', dono),
+    ...secaoMenu('𝐂𝐎𝐍𝐅𝐈𝐆𝐔𝐑𝐀ÇÕ𝐄𝐒 𝐆𝐄𝐑𝐀𝐈𝐒', [
+      '┃ ⌁ !views on/off',
+      '┃   ↳ Anti view-once: revela foto/vídeo de visualização única',
+      '┃',
+      '┃ ⌁ !welcome on/off',
+      '┃   ↳ Boas-vindas quando alguém entra no grupo',
+      '┃',
+      '┃ ⌁ !cooldown <segundos>',
+      '┃   ↳ Intervalo entre comandos por pessoa (0 = sem limite)',
+      '┃',
+      '┃ ⌁ !d',
+      '┃   ↳ Mostra as proteções ativas neste grupo',
+    ]),
+    ...secaoMenu('𝐏𝐑𝐎𝐓𝐄ÇÃ𝐎 𝐄 𝐒𝐄𝐆𝐔𝐑𝐀𝐍Ç𝐀', [
+      '┃ ⌁ !antilink on/off',
+      '┃   ↳ Apaga mensagem com link',
+      '┃',
+      '┃ ⌁ !antipay on/off',
+      '┃   ↳ Apaga mensagem de pagamento (Pix)',
+      '┃',
+      '┃ ⌁ !antifantasma on/off',
+      '┃   ↳ Apaga mensagem invisível (só caracteres invisíveis)',
+      '┃',
+      '┃ ⌁ !xingamentos on/off',
+      '┃   ↳ Apaga mensagem com palavrão',
+      '┃',
+      '┃ ⌁ !blacklist @user',
+      '┃   ↳ Adiciona membro à blacklist (mensagens apagadas)',
+      '┃ ⌁ !unblacklist @user',
+      '┃   ↳ Remove da blacklist',
+    ]),
+    ...secaoMenu('𝐆𝐄𝐑𝐄𝐍𝐂𝐈𝐀𝐌𝐄𝐍𝐓𝐎', [
+      '┃ ⌁ !ban @user',
+      '┃   ↳ Banir membro do grupo (+ fig de banido)',
+      '┃ ⌁ !kick / !banir / !remover @user',
+      '┃   ↳ Mesma coisa que o !ban',
+      '┃',
+      '┃ ⌁ Responda com a fig BANIDO!',
+      '┃   ↳ Bane quem você marcou com a figurinha',
+      '┃',
+      '┃ ⌁ !promover @user',
+      '┃   ↳ Conceder administração',
+      '┃ ⌁ !rebaixar @user',
+      '┃   ↳ Remover administração',
+      '┃',
+      '┃ ⌁ !mute @user',
+      '┃   ↳ Silencia o membro (mensagens apagadas)',
+      '┃ ⌁ !unmute @user',
+      '┃   ↳ Remove o silenciamento',
+      '┃',
+      '┃ ⌁ !adverter @user',
+      '┃   ↳ Advertir (3 advertências = ban)',
+      '┃',
+      '┃ ⌁ !marcar @user',
+      '┃   ↳ Marcar um membro específico',
+      '┃ ⌁ !todos / !tagall / !totag',
+      '┃   ↳ Mencionar todos os membros',
+      '┃',
+      '┃ ⌁ !grupo f/a',
+      '┃   ↳ Fechar/Abrir grupo',
+      '┃ ⌁ !fechargp / !abrirgp',
+      '┃   ↳ Mesma coisa que o !grupo',
+      '┃ ⌁ !tempo-pg fechar HH:MM',
+      '┃   ↳ Programa fechar o grupo no horário',
+      '┃ ⌁ !tempo-pg abrir HH:MM',
+      '┃   ↳ Programa abrir o grupo no horário',
+      '┃ ⌁ !tempo-pg off',
+      '┃   ↳ Cancela a programação',
+      '┃',
+      '┃ ⌁ !linkgp',
+      '┃   ↳ Gerar link do grupo',
+      '┃',
+      '┃ ⌁ !inativos [n]',
+      '┃   ↳ Lista quem tem menos de n mensagens (padrão: 5)',
+      '┃ ⌁ !inativos',
+      '┃   ↳ Lista quem nunca falou no grupo',
+      '┃',
+      '┃ ⌁ !regras',
+      '┃   ↳ Exibir regras do grupo',
+      '┃',
+      '┃ ⌁ !addsticker',
+      '┃   ↳ Salvar a figurinha respondida',
+      '┃',
+      '┃ ⌁ !autofigu on/off',
+      '┃   ↳ Converte imagem enviada em figurinha sozinho',
+    ]),
+    ...rodapeMenu(),
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Menu do dono.
+// ---------------------------------------------------------------------------
+export function textoMenuDono(dono) {
+  return [
+    ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐃𝐎 𝐃𝐎𝐍𝐎', dono),
+    ...secaoMenu('𝐃𝐎𝐍𝐎 𝐄 𝐒𝐔𝐁𝐃𝐎𝐍𝐎𝐒', [
+      '┃ ⌁ !dono',
+      '┃   ↳ Mostra o dono e os subdonos',
+      '┃',
+      '┃ ⌁ !setdono @pessoa',
+      '┃   ↳ Muda o dono (só o dono)',
+      '┃',
+      '┃ ⌁ !addsubdono / !delsubdono @pessoa',
+      '┃   ↳ Gerencia subdonos (só o dono)',
+      '┃',
+      '┃ ⌁ !subdonos',
+      '┃   ↳ Lista os subdonos',
+    ]),
+    ...secaoMenu('𝐂𝐎𝐍𝐅𝐈𝐆𝐔𝐑𝐀ÇÕ𝐄𝐒', [
+      '┃ ⌁ !setprefix <símbolo>',
+      '┃   ↳ Muda o prefixo (dono e subdonos)',
+      '┃',
+      '┃ ⌁ !setfigban',
+      '┃   ↳ Troca a figurinha de banir (dono e subdonos)',
+    ]),
+    ...secaoMenu('𝐒𝐈𝐒𝐓𝐄𝐌𝐀', [
+      '┃ ⌁ !bc <mensagem>',
+      '┃   ↳ Transmite para todos os grupos (dono e subdonos)',
+      '┃',
+      '┃ ⌁ !backup',
+      '┃   ↳ Backup das configurações do bot (só o dono)',
+      '┃',
+      '┃ ⌁ !reiniciar / !restart',
+      '┃   ↳ Reinicialização do bot (dono e subdonos)',
+    ]),
+    ...rodapeMenu(),
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Menu de brincadeiras.
+// ---------------------------------------------------------------------------
+export function textoMenuBrincadeiras(dono) {
+  const medidoresPorCategoria = [
+    ['𝐀𝐏𝐀𝐑Ê𝐍𝐂𝐈𝐀', ['gay', 'gostoso', 'feio', 'lindo', 'charmoso', 'playboy', 'forte', 'fraco', 'bombado', 'magrelo', 'fortao']],
+    ['𝐈𝐍𝐓𝐄𝐋𝐈𝐆Ê𝐍𝐂𝐈𝐀', ['inteligente', 'burro', 'nerd', 'otaku', 'malandro', 'esperto', 'bobo', 'otario', 'psicopata', 'visionario', 'criativo', 'estudioso', 'pratico', 'realista', 'sonhador']],
+    ['𝐀𝐌𝐎𝐑', ['fiel', 'infiel', 'corno', 'gado', 'pegador', 'talarico', 'romantico', 'carinhoso', 'ciumento']],
+    ['𝐇𝐔𝐌𝐎𝐑', ['engracado', 'comedia', 'zueiro', 'zueira', 'brincalhao', 'brabo', 'chorao', 'chato', 'fofoqueiro', 'bebado']],
+    ['𝐏𝐎𝐃𝐄𝐑', ['rei', 'chefe', 'presidente', 'patrao', 'billionario', 'poderoso', 'vencedor', 'lider', 'mito', 'padrao', 'rico', 'pobre', 'popular', 'senhor']],
+    ['𝐏𝐄𝐑𝐒𝐎𝐍𝐀𝐋𝐈𝐃𝐀𝐃𝐄', ['calmo', 'nervoso', 'simpatico', 'misterioso', 'corajoso', 'covarde', 'desumilde', 'humilde', 'macho', 'otimista', 'pessimista', 'confiante', 'inseguro', 'maduro', 'infantil', 'serio', 'independente', 'solitario', 'extrovertido', 'introvertido']],
+    ['𝐄𝐒𝐓𝐈𝐋𝐎 𝐃𝐄 𝐕𝐈𝐃𝐀', ['trabalhador', 'preguicoso', 'dorminhoco', 'comilao', 'atleta', 'sedentario', 'saudavel', 'doente', 'economico', 'gastador', 'organizado', 'bagunceiro', 'responsavel', 'irresponsavel', 'programador', 'gamer']],
+    ['𝐈𝐃𝐄𝐎𝐋𝐎𝐆𝐈𝐀', ['bolsonarista', 'petista', 'comunista', 'lulista', 'religioso', 'ateu', 'supersticioso', 'cetico']],
+    ['𝐂𝐎𝐌𝐏𝐎𝐑𝐓𝐀𝐌𝐄𝐍𝐓𝐎 𝐃𝐔𝐕𝐈𝐃𝐎𝐒𝐎', ['nazista', 'ladrao', 'safado', 'machista', 'homofobico', 'racista', 'pirocudo', 'pirokudo', 'vesgo', 'sortudo', 'azarado', 'traidor', 'bandido', 'cachorro', 'vagabundo', 'pilantra']],
+  ];
+  const partes = [
+    ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐃𝐄 𝐁𝐑𝐈𝐍𝐂𝐀𝐃𝐄𝐈𝐑𝐀𝐒', dono),
+    ...secaoMenu('𝐓𝐎𝐏 𝟓 - 𝐑𝐀𝐍𝐊𝐈𝐍𝐆𝐒', [
+      '┃ ⌁ !rankgay — Top 5 Gays',
+      '┃ ⌁ !rankcorno — Top 5 Cornos',
+      '┃ ⌁ !rankbelo — Top 5 Bonitos',
+      '┃ ⌁ !ranknerd — Top 5 Nerds',
+      '┃ ⌁ !rankgostosa — Top 5 Gostosas',
+      '┃ ⌁ !rankotario — Top 5 Otários',
+      '┃ ⌁ !rankfeio — Top 5 Feios',
+      '┃ ⌁ !rankrico — Top 5 Milionários',
+      '┃',
+      '┃ ⌁ !jokenpo <pedra|papel|tesoura>',
+      '┃   ↳ Pedra, Papel e Tesoura',
+      '┃ ⌁ !rankjkp',
+      '┃   ↳ Ranking do Jokenpô',
+      '┃',
+      '┃ ⌁ !roleta',
+      '┃   ↳ Sorteia um membro do grupo',
+      '┃',
+      '┃ ⌁ !moeda',
+      '┃   ↳ Cara ou coroa',
+    ]),
+    ...secaoMenu('𝐀ÇÕ𝐄𝐒 𝐂𝐎𝐌 𝐌𝐄𝐌𝐁𝐑𝐎𝐒', [
+      '┃ Use: !<ação> @membro — ex.: !tapa @fulano',
+      '┃',
+      '┃ ⌁ !tapa !tomate !carinho !aplaudir !cafune',
+      '┃ ⌁ !chutar !acenar !dancar !morder !atirar',
+      '┃ ⌁ !beliscar !abracar !matar !comer !beijo',
+      '┃ ⌁ !foda !soco !piscada !cutucar !rasteira',
+      '┃ ⌁ !puxarorelha !ovo !voadora',
+    ]),
+    ...secaoMenu('𝐉𝐎𝐆𝐎𝐒 𝐄 𝐃𝐈𝐕𝐄𝐑𝐒Ã𝐎', [
+      '┃ ⌁ !dado [lados] — rola um dado',
+      '┃ ⌁ !quiz — pergunta de anime (!quiz <a|b|c|d>)',
+      '┃ ⌁ !piada — conta uma piada',
+      '┃ ⌁ !ship @a @b — calcula o ship do casal',
+    ]),
+    ...secaoMenu('𝐖𝐀𝐈𝐅𝐔', [
+      '┃ ⌁ !roll / !waifu — sorteia uma waifu',
+      '┃ ⌁ !claim — reivindica a waifu do último roll',
+      '┃ ⌁ !perfil — mostra suas waifus',
+      '┃ ⌁ !waifus / !lista — lista todas as waifus do bot',
+      '┃ ⌁ !ranking / !top — quem tem mais waifus',
+      '┃   ↳ Cooldown do roll: 30s por pessoa',
+    ]),
+    ...secaoMenu('𝐌Ú𝐒𝐈𝐂𝐀', [
+      '┃ ⌁ !play / play <música ou link>',
+      '┃   ↳ Baixa o áudio do YouTube',
+      '┃   ↳ Precisa de yt-dlp instalado',
+    ]),
+  ];
+  for (const [categoria, comandos] of medidoresPorCategoria) {
+    partes.push(...secaoMenu(`𝐌𝐄𝐃𝐈𝐃𝐎𝐑𝐄𝐒 - ${categoria}`, [
+      '┃ Use: !<medidor> [@pessoa] — ex.: !gay @fulano',
+      '┃',
+      ...comandos.map((c) => `┃ ⌁ !${c} — Medidor ${MEDIDORES[c]}`),
+    ]));
+  }
+  partes.push(...rodapeMenu());
+  return partes.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Brincadeiras: dados (comando → rótulo do medidor / verbo da ação).
+// ---------------------------------------------------------------------------
+
+// Medidores: comando → rótulo (o handler monta "Medidor <rótulo>: @x — N%").
+export const MEDIDORES = {
+  // Aparência
+  gay: 'gay', gostoso: 'de gostosura', feio: 'de feiura', lindo: 'de beleza',
+  charmoso: 'de charme', playboy: 'de ostentação', forte: 'de força',
+  fraco: 'de fraqueza', bombado: 'de hipertrofia', magrelo: 'de leveza',
+  fortao: 'de monstro',
+  // Inteligência
+  inteligente: 'de inteligência', burro: 'de burrice', nerd: 'intelectual',
+  otaku: 'weeb', malandro: 'de malandragem', esperto: 'de esperteza',
+  bobo: 'de bobeira', otario: 'de inocência', psicopata: 'sombrio',
+  visionario: 'de visão de futuro', criativo: 'de imaginação',
+  estudioso: 'acadêmico', pratico: 'de pragmatismo', realista: 'de objetividade',
+  sonhador: 'de visão poética',
+  // Amor
+  fiel: 'de lealdade', infiel: 'de traição', corno: 'de chifre',
+  gado: 'de gadice', pegador: 'de magnetismo', talarico: 'de talaricagem',
+  romantico: 'romântico', carinhoso: 'de carinho', ciumento: 'de ciúme',
+  // Humor
+  engracado: 'de humor', comedia: 'de comédia', zueiro: 'de zoeira',
+  zueira: 'de zoeira pesada', brincalhao: 'de zoeira', brabo: 'de brabeza',
+  chorao: 'de sensibilidade', chato: 'de chatice', fofoqueiro: 'de fofoca',
+  bebado: 'alcoólico',
+  // Poder
+  rei: 'de realeza', chefe: 'de autoridade', presidente: 'de presidência',
+  patrao: 'patronal', billionario: 'bilionário', poderoso: 'de poder',
+  vencedor: 'de mentalidade', lider: 'de liderança', mito: 'lendário',
+  padrao: 'de padrão', rico: 'de riqueza', pobre: 'de pobreza',
+  popular: 'de carisma', senhor: 'de sabedoria',
+  // Personalidade
+  calmo: 'de zen', nervoso: 'de ansiedade', simpatico: 'de simpatia',
+  misterioso: 'de mistério', corajoso: 'de coragem', covarde: 'de covardia',
+  desumilde: 'de ego', humilde: 'de humildade', macho: 'alfa',
+  otimista: 'de otimismo', pessimista: 'de pessimismo', confiante: 'de confiança',
+  inseguro: 'de hesitação', maduro: 'de maturidade', infantil: 'infantil',
+  serio: 'de seriedade', independente: 'de liberdade', solitario: 'de solidão',
+  extrovertido: 'social', introvertido: 'de paz interior',
+  // Estilo de vida
+  trabalhador: 'workaholic', preguicoso: 'de preguiça', dorminhoco: 'de sono',
+  comilao: 'de apetite', atleta: 'atlético', sedentario: 'sedentário',
+  saudavel: 'de saúde', doente: 'de imunidade', economico: 'de pão-durismo',
+  gastador: 'de gastança', organizado: 'de organização', bagunceiro: 'de bagunça',
+  responsavel: 'de compromisso', irresponsavel: 'de improviso',
+  programador: 'de código', gamer: 'gamer',
+  // Ideologia
+  bolsonarista: 'bolsonarista', petista: 'petista', comunista: 'comunista',
+  lulista: 'lulista', religioso: 'de fé', ateu: 'racionalista',
+  supersticioso: 'de superstição', cetico: 'de ceticismo',
+  // Comportamento duvidoso
+  nazista: 'de ideologia podre', ladrao: 'de ladrão', safado: 'de safadeza',
+  machista: 'de machismo', homofobico: 'homofóbico', racista: 'racista',
+  pirocudo: 'de lenda', pirokudo: 'de lenda', vesgo: 'de visão panorâmica',
+  sortudo: 'de sorte', azarado: 'de azar', traidor: 'de traição',
+  bandido: 'de ficha suja', cachorro: 'de lealdade', vagabundo: 'de vida mansa',
+  pilantra: 'de pilantragem',
+};
+
+// Ações com membros: comando → verbo (o handler monta "@a <verbo> @b").
+export const ACOES = {
+  tapa: 'deu um tapa em', tomate: 'jogou um tomate em',
+  carinho: 'deu um carinho em', aplaudir: 'aplaudiu',
+  cafune: 'fez um cafuné em', chutar: 'deu um chute em',
+  acenar: 'acenou para', dancar: 'dançou com', morder: 'deu uma mordida em',
+  atirar: 'deu um tiro em', beliscar: 'deu um beliscão em',
+  abracar: 'deu um abraço em', matar: 'matou', comer: 'comeu',
+  beijo: 'deu um beijo em', foda: 'fez sexo com', soco: 'deu um soco em',
+  piscada: 'deu uma piscada para', cutucar: 'deu uma cutucada em',
+  rasteira: 'deu uma rasteira em', puxarorelha: 'puxou a orelha de',
+  ovo: 'jogou um ovo em', voadora: 'deu uma voadora em',
+};
+
+// Rankings Top 5: comando → rótulo.
+export const RANKS = {
+  rankgay: 'Gays', rankcorno: 'Cornos', rankbelo: 'Bonitos',
+  ranknerd: 'Nerds', rankgostosa: 'Gostosas', rankotario: 'Otários',
+  rankfeio: 'Feios', rankrico: 'Milionários',
+};
+
+// ---------------------------------------------------------------------------
+// Piadas, ship e detecção (funções puras).
+// ---------------------------------------------------------------------------
+export const PIADAS = [
+  'Por que o livro de matemática estava triste? Porque tinha muitos problemas.',
+  'O que o zero disse para o oito? Belo cinto!',
+  'Por que a galinha atravessou a rua? Para chegar do outro lado. Sim, só isso.',
+  'Qual é o cúmulo da paciência? Esperar a água ferver... olhando para a panela.',
+  'O que um bit disse para o outro? Nos encontramos no barramento!',
+  'Por que o programador confunde Halloween com Natal? Porque OCT 31 == DEC 25.',
+  'Qual é o animal mais antigo? A zebra, porque é em preto e branco.',
+  'O que a fechadura disse para a chave? Você me completa.',
+  'Por que o celular foi ao terapeuta? Porque tinha muitos problemas de conexão.',
+  'O que o pato disse para a pata? Vem quá!',
+  'Qual é o cúmulo do azar? Ser atropelado pelo carro do Google Maps.',
+  'Por que o esqueleto não brigou com ninguém? Porque não tinha estômago para isso.',
+];
+
+// Frase do ship conforme a porcentagem.
+export function fraseShip(pct) {
+  if (pct >= 81) return '💍 Casal perfeito! Já pode marcar o casamento.';
+  if (pct >= 51) return '💕 Tem química! Vale tentar.';
+  if (pct >= 21) return '🤔 Talvez role... ou talvez não.';
+  return '💔 Não rola, mortal. Melhor nem tentar.';
+}
+
+// ---------------------------------------------------------------------------
+// Detecção de links, pagamento, mensagem invisível e palavrões.
+// ---------------------------------------------------------------------------
+export const LINK_REGEX = /https?:\/\/|www\.|wa\.me\/|chat\.whatsapp\.com/i;
+
+export const PAGAMENTO_REGEX =
+  /chave\s+pix|copia\s+e\s+cola|qr\s*code.*pix|pix.*(pagamento|pagar|r\$)|pagamento\s+via\s+pix|pague.*pix|envie.*pix|pix\s*:\s*\S+@|chave\s+aleat[oó]ria/i;
+
+export const PALAVROES = [
+  'porra', 'caralho', 'merda', 'puta', 'fdp', 'vsf', 'krl', 'buceta',
+  'pica', 'fodase', 'foda-se', 'arrombado', 'cuzao', 'cacete', 'bosta',
+];
+
+export function temPalavrao(texto) {
+  if (!texto) return false;
+  const t = texto.toLowerCase();
+  return PALAVROES.some((p) => new RegExp(`\\b${p}\\b`, 'i').test(t));
+}
+
+// Caracteres invisíveis usados na "mensagem fantasma" (só preenchem a
+// mensagem, sem nada visível): zero-width, BOM, etc. — só escapes
+// explícitos aqui, nada de caractere invisível literal no arquivo.
+const INVISIVEIS_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u180E\u00AD]/g;
+
+export function ehMensagemFantasma(texto) {
+  if (!texto || typeof texto !== 'string') return false;
+  const visivel = texto.replace(INVISIVEIS_REGEX, '').trim();
+  return texto.length > 0 && visivel === '';
+}

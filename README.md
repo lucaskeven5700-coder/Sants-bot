@@ -15,6 +15,8 @@ Inspiração (conceitos, não cópia de código):
 
 Prefixo: `!`
 
+O `!menu` é o índice: `!menuadm` (admin do grupo), `!brincadeiras` (jogos, rankings e medidores) e `!menudono` (dono do bot). Cada submenu lista os comandos com a descrição.
+
 ### 🌸 Waifu / Anime (estilo Nazuna)
 
 | Comando | O que faz |
@@ -64,11 +66,45 @@ Exemplo:
 | Comando | O que faz |
 | --- | --- |
 | `!kick @pessoa` | Remove a pessoa do grupo (ou responda a mensagem dela com `!kick`) |
+| `!ban @pessoa` | Mesmo que `!kick`, e manda a figurinha de banido |
+| Responder com a fig BANIDO! | Bane quem você marcou com a figurinha |
 | `!promover @pessoa` | Vira admin do grupo (ou responda a mensagem dela com `!promover`) |
+| `!rebaixar @pessoa` | Tira a administração de alguém |
 | `!fechargp` / `fechar gp` | Fecha o grupo — só admins podem mandar mensagem |
 | `!abrirgp` / `abrir gp` | Abre o grupo de novo — todo mundo pode falar |
+| `!grupo f` / `!grupo a` | Fecha / abre o grupo |
+| `!tempo-pg fechar HH:MM` | Programa fechar o grupo no horário (todos os dias) |
+| `!tempo-pg abrir HH:MM` | Programa abrir o grupo no horário |
+| `!mute @pessoa` / `!unmute @pessoa` | Silencia (apaga as mensagens) / dessilencia |
+| `!blacklist @pessoa` | Mensagens apagadas; quem entra é expulso |
+| `!adverter @pessoa` | Advertência (3 = ban) |
+| `!marcar @pessoa` | Marca um membro específico |
+| `!todos` / `!tagall` / `!totag` | Marca todo mundo do grupo |
+| `!linkgp` | Gera o link de convite do grupo |
+| `!inativos [n]` | Lista quem falou menos de n vezes (sem n: nunca falou) |
+| `!addsticker` | Salva a figurinha respondida na pasta `stickers/` |
+| `!regras` | Mostra as regras do grupo |
 
 O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem. Se ele não for admin, ele avisa.
+
+### 🔍 Proteções do grupo (só admins, liga/desliga com `on`/`off`)
+
+| Comando | O que faz |
+| --- | --- |
+| `!antilink on/off` | Apaga mensagem com link |
+| `!antipay on/off` | Apaga mensagem de pagamento (Pix) |
+| `!antifantasma on/off` | Apaga mensagem invisível (só caracteres invisíveis) |
+| `!xingamentos on/off` | Apaga mensagem com palavrão |
+| `!views on/off` | Anti view-once: revela foto/vídeo de visualização única |
+| `!welcome on/off` | Boas-vindas quando alguém entra no grupo |
+| `!autofigu on/off` | Converte imagem enviada em figurinha sozinho |
+| `!brincadeiras on/off` | Liga/desliga os jogos e brincadeiras no grupo |
+| `!cooldown <segundos>` | Intervalo entre comandos por pessoa (0 = sem limite) |
+| `!d` | Mostra as proteções ativas neste grupo |
+
+### 🎲 Brincadeiras (`!brincadeiras`)
+
+Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com membros (`!tapa @pessoa`, `!beijo @pessoa`, `!abracar @pessoa`...), rankings Top 5 (`!rankgay`, `!rankcorno`, `!rankrico`...), `!jokenpo` + `!rankjkp`, `!roleta`, `!moeda`, `!piada`, `!ship @a @b`, `!dado` e `!quiz`. Dá para desligar tudo no grupo com `!brincadeiras off`.
 
 ### ⚙️ Geral
 
@@ -89,8 +125,10 @@ O bot também precisa ser admin do grupo para `!kick` e `!promover` funcionarem.
 | `!delsubdono @pessoa` | Remove um subdono (só o dono) |
 | `!subdonos` | Lista os subdonos |
 | `!setprefix <símbolo>` | Muda o prefixo do bot (dono e subdonos) |
+| `!setfigban` | Troca a figurinha de banir: responda uma figurinha com ele (dono e subdonos) |
 | `!bc <mensagem>` | Transmite a mensagem para todos os grupos do bot (dono e subdonos) |
-| `!reiniciar` | Reinicia o bot (dono e subdonos) — depois rode `npm start` de novo no Termux |
+| `!backup` | Envia o resumo + o arquivo `config.json` (só o dono) |
+| `!reiniciar` / `!restart` | Reinicia o bot (dono e subdonos) — depois rode `npm start` de novo no Termux |
 
 O dono, os subdonos e o prefixo ficam salvos no arquivo `config.json`, criado na pasta do bot — ele **não** vai para o GitHub. Para já começar com o dono certo, rode o bot assim no Termux:
 

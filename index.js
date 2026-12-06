@@ -39,6 +39,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
+import crypto from 'node:crypto';
 import readline from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,13 +47,32 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
+
+// Menus e dados das brincadeiras/detecção (menus.js).
+import {
+  textoMenu,
+  textoMenuAdm,
+  textoMenuBrincadeiras,
+  textoMenuDono,
+  MEDIDORES,
+  ACOES,
+  RANKS,
+  PIADAS,
+  fraseShip,
+  LINK_REGEX,
+  PAGAMENTO_REGEX,
+  temPalavrao,
+  ehMensagemFantasma,
+} from './menus.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const CAMINHO_CONFIG = path.join(__dirname, 'config.json');
 // Config do bot — salva em config.json (não vai para o GitHub):
 // dono, subdonos e prefixo. O dono muda tudo isso pelo WhatsApp.
 function carregarConfig() {
-  const padrao = { dono: null, subdonos: [], prefixo: '!' };
+  // grupos: configurações por grupo (antis, mutes, blacklist,
+  // advertências, placar do jokenpô, atividade, programação fechar/abrir).
+  const padrao = { dono: null, subdonos: [], prefixo: '!', figBanHash: null, grupos: {} };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -64,6 +84,8 @@ function carregarConfig() {
         dono: salvo.dono || padrao.dono,
         subdonos: Array.isArray(salvo.subdonos) ? salvo.subdonos : [],
         prefixo: typeof salvo.prefixo === 'string' && salvo.prefixo ? salvo.prefixo : '!',
+        figBanHash: typeof salvo.figBanHash === 'string' ? salvo.figBanHash : null,
+        grupos: salvo.grupos && typeof salvo.grupos === 'object' ? salvo.grupos : {},
       };
     }
   } catch {}
@@ -78,6 +100,76 @@ function salvarConfig() {
   }
 }
 let CONFIG = carregarConfig();
+
+// Configuração de um grupo (cria com padrões se ainda não existe).
+// Garante os campos novos mesmo em grupos salvos antes deles existirem.
+function configGrupo(chatId) {
+  if (!CONFIG.grupos || typeof CONFIG.grupos !== 'object') CONFIG.grupos = {};
+  if (!CONFIG.grupos[chatId]) CONFIG.grupos[chatId] = {};
+  const g = CONFIG.grupos[chatId];
+  const padroes = {
+    antilink: false, antipay: false, antifantasma: false,
+    antipalavrao: false, autofigu: false, welcome: false,
+    antiviewonce: false, brincadeiras: true, cooldownSeg: 0,
+    mutes: [], blacklist: [], advertencias: {}, jokenpo: {},
+    atividade: {}, fecharEm: null, abrirEm: null,
+  };
+  for (const [chave, valor] of Object.entries(padroes)) {
+    if (g[chave] === undefined) g[chave] = valor;
+  }
+  if (!Array.isArray(g.mutes)) g.mutes = [];
+  if (!Array.isArray(g.blacklist)) g.blacklist = [];
+  return g;
+}
+
+// Salva a config no máximo 1x a cada 10s (a atividade de cada mensagem
+// do grupo incrementa o contador; gravar no disco a cada mensagem seria
+// desperdício).
+let ultimoSaveConfig = 0;
+function salvarConfigThrottled() {
+  const agora = Date.now();
+  if (agora - ultimoSaveConfig > 10000) {
+    ultimoSaveConfig = agora;
+    salvarConfig();
+  }
+}
+
+// Agenda fechar/abrir de grupo no horário (HH:MM) — !tempo-pg.
+// Reagenda sozinho para o dia seguinte depois de executar.
+// O mapa evita agendar o mesmo horário duas vezes (ex.: !tempo-pg
+// digitado de novo): o timer antigo é cancelado antes.
+const timersTempoPg = new Map();
+function agendarUmTempoPg(sock, gid, chave, hhmm, modo) {
+  if (!hhmm) return;
+  const [h, m] = String(hhmm).split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return;
+  const agora = new Date();
+  const alvo = new Date(agora);
+  alvo.setHours(h, m, 0, 0);
+  if (alvo <= agora) alvo.setDate(alvo.getDate() + 1);
+  const delay = alvo - agora;
+  const chaveTimer = `${gid}:${chave}`;
+  if (timersTempoPg.has(chaveTimer)) clearTimeout(timersTempoPg.get(chaveTimer));
+  const timer = setTimeout(async () => {
+    try {
+      await sock.groupSettingUpdate(gid, modo);
+      await sock.sendMessage(gid, {
+        text: modo === 'announcement'
+          ? '🔒 Grupo fechado (programado pelo !tempo-pg).'
+          : '🔓 Grupo aberto (programado pelo !tempo-pg).',
+      });
+    } catch {}
+    agendarUmTempoPg(sock, gid, chave, hhmm, modo);
+  }, delay);
+  timersTempoPg.set(chaveTimer, timer);
+}
+
+function agendarTempoPg(sock) {
+  for (const [gid, cfg] of Object.entries(CONFIG.grupos || {})) {
+    agendarUmTempoPg(sock, gid, 'fecharEm', cfg.fecharEm, 'announcement');
+    agendarUmTempoPg(sock, gid, 'abrirEm', cfg.abrirEm, 'not_announcement');
+  }
+}
 let PREFIXO = CONFIG.prefixo;
 function ehDono(userId) {
   return !!CONFIG.dono && userId === CONFIG.dono;
@@ -148,6 +240,31 @@ async function obterFigBan() {
     if (typeof base64 === 'string' && base64.length > 1000) return Buffer.from(base64, 'base64');
   } catch {}
   return null;
+}
+
+// Hash (SHA-256, base64) da figurinha de banido — é assim que o bot
+// reconhece a fig quando alguém manda ela de volta (o WhatsApp guarda
+// o hash do arquivo em fileSha256). Se o dono registrar outra fig com
+// !setfigban, o hash salvo em config.json vale no lugar deste.
+let hashFigBanCache = null;
+async function obterHashFigBan() {
+  if (CONFIG.figBanHash) return CONFIG.figBanHash;
+  if (hashFigBanCache) return hashFigBanCache;
+  const figBan = await obterFigBan();
+  if (!figBan) return null;
+  hashFigBanCache = crypto.createHash('sha256').update(figBan).digest('base64');
+  return hashFigBanCache;
+}
+
+// Função pura: a mensagem de figurinha é a fig de banido?
+// fileSha256 vem como Buffer/Uint8Array do Baileys; se vier como
+// string, compara direto.
+function ehFigBan(stickerMsg, hashBase64) {
+  if (!stickerMsg || !hashBase64) return false;
+  const hash = stickerMsg.fileSha256;
+  if (!hash) return false;
+  const base64 = hash instanceof Uint8Array ? Buffer.from(hash).toString('base64') : String(hash);
+  return base64 === hashBase64;
 }
 
 // ---------------------------------------------------------------------------
@@ -429,6 +546,9 @@ const colecao = new Map();
 const ultimoRoll = new Map();
 /** Map<chatId, { pergunta, opcoes, correta }> */
 const quizAtual = new Map();
+// Cooldown por pessoa/grupo (!cooldown) — só em memória, zera ao reiniciar.
+const ultimoComandoPorUsuario = new Map();
+const ultimoAvisoCooldown = new Map();
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -453,71 +573,6 @@ function sortearWaifu() {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-function textoMenu() {
-  return [
-    '👻 *SANTS BOT* 👻',
-    'Olá, mortal! Eu sou a Sants Bot, sua guia do além (e do grupo).',
-    'Hehe~ Preparada? Vamos ao menu!',
-    '',
-    '╭─ 🌸 *WAIFU / ANIME* (estilo Nazuna)',
-    '│  !roll / !waifu — sorteia uma waifu',
-    '│  !claim — reivindica a waifu do último roll',
-    '│  !perfil — mostra suas waifus',
-    '│  !waifus / !lista — lista todas as waifus do bot',
-    '│  !ranking / !top — quem tem mais waifus',
-    '╰─ Cooldown do roll: 30s por pessoa',
-    '',
-    '╭─ 🎲 *JOGOS E DIVERSÃO*',
-    '│  !dado [lados] — rola um dado (padrão: 6 lados)',
-    '│  !ppt <pedra|papel|tesoura> — pedra, papel e tesoura',
-    '│  !quiz — pergunta de anime (responda com !quiz <a|b|c|d>)',
-    '╰─',
-    '',
-    '╭─ 🖼️ *FIGURINHA E GRUPO*',
-    '│  !figurinha / !sticker — responda uma imagem com este comando',
-    '│  !todos / !tagall / !marcar — marca todo mundo do grupo (só admins)',
-    '│  !regras — mostra as regras do grupo',
-    '╰─',
-    '',
-    '╭─ 🎵 *MÚSICA*',
-    '│  !play / play <música ou link> — baixa o áudio do YouTube',
-    '╰─ Precisa de yt-dlp instalado (pip install yt-dlp)',
-    '',
-    '╭─ 🛡️ *MODERAÇÃO* (só admins do grupo)',
-    '│  !kick / !banir / !remover @pessoa — remove a pessoa do grupo e manda a fig de banido',
-    '│  !promover / !promote @pessoa — vira admin do grupo',
-    '│  !fechargp / fechar gp — fecha o grupo (só admins falam)',
-    '│  !abrirgp / abrir gp — abre o grupo de novo',
-    '╰─ O bot também precisa ser admin para isso funcionar.',
-    '',
-    '╭─ 👑 *DONO DO BOT*',
-    '│  !dono — mostra o dono e os subdonos',
-    '│  !setdono @pessoa — muda o dono (só o dono)',
-    '│  !addsubdono / !delsubdono @pessoa — gerencia subdonos (só o dono)',
-    '│  !subdonos — lista os subdonos',
-    '│  !setprefix <símbolo> — muda o prefixo (dono e subdonos)',
-    '│  !bc <mensagem> — transmite para todos os grupos (dono e subdonos)',
-    '│  !reiniciar — reinicia o bot (dono e subdonos)',
-    '╰─',
-    '',
-    '╭─ ⚙️ *GERAL*',
-    '│  !menu / !ajuda — mostra este menu',
-    '│  !ping — responde pong + tempo online',
-    '╰─',
-    '',
-    '╭─ ⚡ *SEM PREFIXO* (só digitar, sem !)',
-    '│  D — apaga a mensagem respondida',
-    '│  S — faz figurinha (responda uma imagem com S)',
-    '│  take <nome> | <autor> — renomeia a figurinha respondida',
-    '│  ban @pessoa — expulsa do grupo com a fig de banido (só admins, igual ao !kick)',
-    '│  play <música> — baixa o áudio do YouTube',
-    '│  fechar gp / abrir gp — fecha e abre o grupo (só admins)',
-    '╰─',
-    '',
-    '💡 Dica: responda uma foto com !figurinha e depois',
-    'use !roll e !claim no grupo. Boa sorte, mortal! 🔥',
-  ].join('\n');
-}
 
 /** Extrai o texto de uma mensagem (texto simples, legenda ou texto estendido). */
 function extrairTexto(msg) {
@@ -563,6 +618,13 @@ function interpretarComando(texto) {
 
 function ehGrupo(chatId) {
   return chatId.endsWith('@g.us');
+}
+
+// Brincadeiras ativas? No privado sempre sim; no grupo, conforme
+// o !brincadeiras on/off do grupo.
+function brincadeirasAtivas(chatId) {
+  if (!ehGrupo(chatId)) return true;
+  return configGrupo(chatId).brincadeiras !== false;
 }
 
 /** Retorna os participantes de um grupo (ou [] se falhar). */
@@ -622,7 +684,8 @@ function extrairAlvo(msg, partes) {
   const ctx =
     m.extendedTextMessage?.contextInfo ||
     m.imageMessage?.contextInfo ||
-    m.videoMessage?.contextInfo;
+    m.videoMessage?.contextInfo ||
+    m.stickerMessage?.contextInfo;
   const mencionados = ctx?.mentionedJid || [];
   if (mencionados.length > 0) return mencionados[0];
   if (ctx?.participant) return ctx.participant;
@@ -740,7 +803,9 @@ async function iniciar() {
     if (connection === 'open') {
       TENTATIVAS_RECONEXAO = 0; // conectou: zera o contador de reconexão
       console.log('✅ Sants Bot conectado! 👻');
-      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !ping, !figurinha, !roll, !claim, !perfil, !waifus, !ranking, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover, !play, !fechargp, !abrirgp   |   Sem prefixo: D, S, take, ban, play, fechar gp, abrir gp`);
+      console.log(`   Prefixo: ${PREFIXO}   |   Comandos: !menu, !menuadm, !brincadeiras, !menudono, !ping, !figurinha, !roll, !dado, !ppt, !quiz, !todos, !regras, !kick, !promover, !play, !fechargp, !abrirgp   |   Sem prefixo: D, S, take, ban, play, fechar gp, abrir gp`);
+      // Reativa as programações de fechar/abrir (!tempo-pg) salvas.
+      agendarTempoPg(sock);
     }
 
     if (connection === 'close') {
@@ -784,6 +849,29 @@ async function iniciar() {
   // -------------------------------------------------------------------------
   // Recebimento de mensagens
   // -------------------------------------------------------------------------
+  // Entrada/saída de membros: boas-vindas (!welcome) e expulsão de
+  // quem está na blacklist do grupo ao entrar.
+  sock.ev.on('group-participants.update', async ({ id, participants, action }) => {
+    if (action !== 'add') return;
+    const cfg = configGrupo(id);
+    try {
+      const naBlacklist = participants.filter((p) => cfg.blacklist.includes(p));
+      if (naBlacklist.length > 0) {
+        await sock.groupParticipantsUpdate(id, naBlacklist, 'remove');
+      }
+      if (cfg.welcome) {
+        const novos = participants.filter((p) => !cfg.blacklist.includes(p));
+        if (novos.length > 0) {
+          const nomes = novos.map((p) => `@${p.split('@')[0]}`).join(' ');
+          await sock.sendMessage(id, {
+            text: `👋 Bem-vindo(a) ao grupo, ${nomes}! Leia as regras com !regras e divirta-se! 👻`,
+            mentions: novos,
+          });
+        }
+      }
+    } catch {}
+  });
+
   sock.ev.on('messages.upsert', async ({ messages }) => {
     const msg = messages[0];
     // Log de depuração: mostra TODA mensagem que chega, para saber se o
@@ -804,11 +892,172 @@ async function iniciar() {
     const souDono = ehDono(remetente) || (remetenteAlt ? ehDono(remetenteAlt) : false);
     const souDonoOuSub =
       souDono || ehSubdono(remetente) || (remetenteAlt ? ehSubdono(remetenteAlt) : false);
+
+    // ------------------------------------------------------------------
+    // Proteção do grupo (antes dos comandos): mutes, blacklist, anti-link,
+    // anti-pay, anti-fantasma, anti-palavrão e anti view-once.
+    // Só vale em grupo; admins e dono/subdono são isentos das exclusões.
+    // ------------------------------------------------------------------
+    const ehGrupoMsg = ehGrupo(chatId);
+    const apagarAtual = async () => {
+      try {
+        await sock.sendMessage(chatId, {
+          delete: {
+            remoteJid: chatId,
+            fromMe: false,
+            id: msg.key.id,
+            ...(remetente ? { participant: remetente } : {}),
+          },
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const avisar = (textoAviso) =>
+      sock.sendMessage(chatId, { text: textoAviso, mentions: [remetente] }).catch(() => {});
+    if (ehGrupoMsg) {
+      const cfgGrupo = configGrupo(chatId);
+      // Atividade (para o !inativos) — conta toda mensagem do grupo.
+      cfgGrupo.atividade[remetente] = (cfgGrupo.atividade[remetente] || 0) + 1;
+      salvarConfigThrottled();
+      if (!souDonoOuSub) {
+        // Mute / blacklist: a mensagem é apagada (o bot precisa ser admin).
+        if (cfgGrupo.mutes.includes(remetente) || cfgGrupo.blacklist.includes(remetente)) {
+          await apagarAtual();
+          return;
+        }
+        // Anti view-once: revela foto/vídeo de visualização única.
+        const vo = msg.message?.viewOnceMessage || msg.message?.viewOnceMessageV2;
+        const midiaVo = vo?.message?.imageMessage || vo?.message?.videoMessage;
+        if (cfgGrupo.antiviewonce && midiaVo) {
+          try {
+            const bufVo = await downloadMediaMessage(msg, 'buffer', {});
+            if (bufVo) {
+              if (vo.message.imageMessage) {
+                await sock.sendMessage(chatId, {
+                  image: bufVo,
+                  caption: `👁️ Mídia de visualização única de @${remetente.split('@')[0]}`,
+                  mentions: [remetente],
+                });
+              } else {
+                await sock.sendMessage(chatId, {
+                  video: bufVo,
+                  caption: `👁️ Mídia de visualização única de @${remetente.split('@')[0]}`,
+                  mentions: [remetente],
+                });
+              }
+            }
+          } catch {}
+          return;
+        }
+        // Filtros de texto (só se a mensagem tem texto/legenda).
+        const textoFiltro = extrairTexto(msg);
+        const precisaChecarAdmin =
+          (cfgGrupo.antilink && LINK_REGEX.test(textoFiltro)) ||
+          (cfgGrupo.antipay && PAGAMENTO_REGEX.test(textoFiltro)) ||
+          (cfgGrupo.antifantasma && ehMensagemFantasma(textoFiltro)) ||
+          (cfgGrupo.antipalavrao && temPalavrao(textoFiltro));
+        if (precisaChecarAdmin) {
+          const participantes = await participantesDoGrupo(sock, chatId);
+          if (!ehAdmin(participantes, remetente)) {
+            if (cfgGrupo.antilink && LINK_REGEX.test(textoFiltro)) {
+              if (await apagarAtual()) await avisar(`🔗 @${remetente.split('@')[0]} links não são permitidos aqui.`);
+            } else if (cfgGrupo.antipay && PAGAMENTO_REGEX.test(textoFiltro)) {
+              if (await apagarAtual()) await avisar(`💸 @${remetente.split('@')[0]} mensagens de pagamento não são permitidas aqui.`);
+            } else if (cfgGrupo.antifantasma && ehMensagemFantasma(textoFiltro)) {
+              if (await apagarAtual()) await avisar(`👻 @${remetente.split('@')[0]} mensagens invisíveis não são permitidas aqui.`);
+            } else if (cfgGrupo.antipalavrao && temPalavrao(textoFiltro)) {
+              if (await apagarAtual()) await avisar(`🤬 @${remetente.split('@')[0]} sem palavrão no grupo, mortal!`);
+            }
+            return;
+          }
+        }
+      }
+    }
     const texto = extrairTexto(msg);
     // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
     // Texto normal de conversa devolve null e o bot ignora em silêncio.
     const interpretado = interpretarComando(texto);
     console.log(`📩 texto=${JSON.stringify((texto || '').slice(0, 60))} comando=${interpretado ? interpretado.comando : 'nenhum (conversa normal)'}`);
+    // Cooldown do grupo (!cooldown): intervalo mínimo entre comandos
+    // da mesma pessoa. O aviso de espera sai no máximo 1x a cada 5s.
+    if (interpretado && ehGrupoMsg) {
+      const cfgCd = configGrupo(chatId);
+      if (cfgCd.cooldownSeg > 0 && !souDonoOuSub) {
+        const chaveCd = `${chatId}:${remetente}`;
+        const agoraCd = Date.now();
+        const ultimoCd = ultimoComandoPorUsuario.get(chaveCd) || 0;
+        const faltaCd = Math.ceil((cfgCd.cooldownSeg * 1000 - (agoraCd - ultimoCd)) / 1000);
+        if (faltaCd > 0) {
+          const ultimoAvisoCd = ultimoAvisoCooldown.get(chaveCd) || 0;
+          if (agoraCd - ultimoAvisoCd > 5000) {
+            ultimoAvisoCooldown.set(chaveCd, agoraCd);
+            await sock.sendMessage(chatId, { text: `⏳ @${remetente.split('@')[0]} aguarde ${faltaCd}s para usar outro comando.`, mentions: [remetente] }).catch(() => {});
+          }
+          return;
+        }
+        ultimoComandoPorUsuario.set(chaveCd, agoraCd);
+      }
+    }
+    // Autofigu: imagem sem comando vira figurinha sozinha.
+    if (!interpretado && ehGrupoMsg && msg.message?.imageMessage) {
+      const cfgAf = configGrupo(chatId);
+      if (cfgAf.autofigu && !souDonoOuSub) {
+        try {
+          const bufAf = await downloadMediaMessage(msg, 'buffer', {});
+          const webpAf = bufAf ? await converterParaSticker(bufAf) : null;
+          if (webpAf) await sock.sendMessage(chatId, { sticker: webpAf }, { quoted: msg });
+        } catch {}
+        return;
+      }
+    }
+    // Banir com a figurinha BANIDO! — vem antes do parse de comandos,
+    // porque figurinha não tem texto e o interpretador devolveria null.
+    // Um admin responde a mensagem de alguém com a fig de banido (ou
+    // manda a fig marcando a pessoa) e o bot expulsa ela do grupo.
+    // A fig é reconhecida pelo hash do arquivo (fileSha256): só a fig
+    // de banido dispara isso, qualquer outra figurinha é ignorada.
+    const stickerMsg = msg.message?.stickerMessage;
+    if (stickerMsg) {
+      const hashFigBan = await obterHashFigBan();
+      if (hashFigBan && ehFigBan(stickerMsg, hashFigBan)) {
+        // responder ainda não existe aqui, então manda direto.
+        const responderFig = (textoResposta, opcoes = {}) =>
+          sock.sendMessage(chatId, { text: textoResposta, ...opcoes }, { quoted: msg });
+        if (!ehGrupo(chatId)) {
+          await responderFig('🛡️ O ban com figurinha só funciona em grupo.');
+          return;
+        }
+        const participantes = await participantesDoGrupo(sock, chatId);
+        if (!ehAdmin(participantes, remetente)) {
+          await responderFig('🛡️ Só admins do grupo podem banir com a figurinha.');
+          return;
+        }
+        const alvo = extrairAlvo(msg, []);
+        if (!alvo) {
+          await responderFig('🛡️ Responda a mensagem da pessoa com a figurinha de banido (ou marque ela) para banir.');
+          return;
+        }
+        if (alvo === remetente) {
+          await responderFig('😅 Você não pode se dar kick, mortal!');
+          return;
+        }
+        if (alvo === sock.user?.id) {
+          await responderFig('😅 Não posso dar kick em mim mesmo, mortal!');
+          return;
+        }
+        try {
+          await sock.groupParticipantsUpdate(chatId, [alvo], 'remove');
+          await responderFig(`👢 @${alvo.split('@')[0]} foi removido do grupo.`, { mentions: [alvo] });
+        } catch {
+          await responderFig('⚠️ Não consegui remover. O bot também precisa ser admin do grupo.');
+        }
+        return;
+      }
+      // Qualquer outra figurinha: não é comando, o bot ignora em silêncio.
+      return;
+    }
     if (!interpretado) return;
 
     const { comando, args, partes } = interpretado;
@@ -817,25 +1066,87 @@ async function iniciar() {
     const responder = (textoResposta, opcoes = {}) =>
       sock.sendMessage(chatId, { text: textoResposta, ...opcoes }, { quoted: msg });
 
+    // Atalhos usados pelos comandos de admin (dentro do try, abaixo):
+    // exigeAdminGrupo() — só grupo + só admin; toggleGrupo() — liga/desliga
+    // uma proteção do grupo (!antilink on/off e afins).
+    const exigeAdminGrupo = async () => {
+      if (!ehGrupo(chatId)) {
+        await responder('🛡️ Este comando só funciona em grupo.');
+        return false;
+      }
+      const participantes = await participantesDoGrupo(sock, chatId);
+      if (!ehAdmin(participantes, remetente)) {
+        await responder('🛡️ Só admins do grupo podem usar este comando.');
+        return false;
+      }
+      return true;
+    };
+    const toggleGrupo = async (chave, rotulo, nomeCmd) => {
+      const cfg = configGrupo(chatId);
+      const v = (args[0] || '').toLowerCase();
+      if (['on', '1', 'ligar', 'ativar'].includes(v)) {
+        cfg[chave] = true;
+        salvarConfig();
+        await responder(`✅ ${rotulo} ativado neste grupo.`);
+        return;
+      }
+      if (['off', '0', 'desligar', 'desativar'].includes(v)) {
+        cfg[chave] = false;
+        salvarConfig();
+        await responder(`❌ ${rotulo} desativado neste grupo.`);
+        return;
+      }
+      await responder(`${cfg[chave] ? '✅' : '❌'} ${rotulo}: ${cfg[chave] ? 'ativado' : 'desativado'}.\nUse: !${nomeCmd} on/off`);
+    };
+
     try {
       // !menu e !ajuda — com a foto do poster Sants
       if (comando === 'menu' || comando === 'ajuda') {
         const fotoMenu = await obterFotoMenu();
+        const mencoesMenu = CONFIG.dono ? [CONFIG.dono] : [];
         if (fotoMenu) {
           try {
             await sock.sendMessage(
               chatId,
-              { image: fotoMenu, caption: textoMenu() },
+              { image: fotoMenu, caption: textoMenu(CONFIG.dono), mentions: mencoesMenu },
               { quoted: msg }
             );
           } catch (erroFoto) {
             // Se a foto falhar, o usuário ainda recebe o menu em texto.
             console.error('Falha ao enviar a foto do menu, enviando só o texto:', erroFoto.message);
-            await responder(textoMenu());
+            await responder(textoMenu(CONFIG.dono), { mentions: mencoesMenu });
           }
         } else {
-          await responder(textoMenu());
+          await responder(textoMenu(CONFIG.dono), { mentions: mencoesMenu });
         }
+        return;
+      }
+
+      // !menuadm — menu de administração do grupo.
+      if (comando === 'menuadm' || comando === 'adm') {
+        const mencoesAdm = CONFIG.dono ? [CONFIG.dono] : [];
+        await responder(textoMenuAdm(CONFIG.dono), { mentions: mencoesAdm });
+        return;
+      }
+
+      // !brincadeiras / !menubrincadeiras — menu de jogos e diversão.
+      // Com on/off, liga/desliga as brincadeiras no grupo (só admins).
+      if (comando === 'brincadeiras' || comando === 'menubrincadeiras') {
+        const vBrinc = (args[0] || '').toLowerCase();
+        if (comando === 'brincadeiras' && ['on', 'off', '1', '0', 'ligar', 'desligar', 'ativar', 'desativar'].includes(vBrinc)) {
+          if (!(await exigeAdminGrupo())) return;
+          await toggleGrupo('brincadeiras', 'Brincadeiras', 'brincadeiras');
+          return;
+        }
+        const mencoesBrinc = CONFIG.dono ? [CONFIG.dono] : [];
+        await responder(textoMenuBrincadeiras(CONFIG.dono), { mentions: mencoesBrinc });
+        return;
+      }
+
+      // !menudono — menu do dono do bot.
+      if (comando === 'menudono' || comando === 'dono2') {
+        const mencoesDono = CONFIG.dono ? [CONFIG.dono] : [];
+        await responder(textoMenuDono(CONFIG.dono), { mentions: mencoesDono });
         return;
       }
 
@@ -1122,6 +1433,10 @@ async function iniciar() {
 
       // !dado [lados] — rola um dado. Padrão: 6 lados.
       if (comando === 'dado') {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
         // parseInt aceitaria "6abc" como 6 — exige só dígitos.
         if (args[0] !== undefined && !/^\d+$/.test(args[0])) {
           await responder('🎲 Use: !dado [lados] — o número de lados precisa ser só dígitos. Ex.: !dado 20');
@@ -1134,8 +1449,9 @@ async function iniciar() {
         return;
       }
 
-      // !ppt <pedra|papel|tesoura> — pedra, papel e tesoura contra o bot.
-      if (comando === 'ppt') {
+      // !ppt / !jokenpo <pedra|papel|tesoura> — pedra, papel e tesoura
+      // contra o bot. Vitória em grupo conta ponto para o !rankjkp.
+      if (comando === 'ppt' || comando === 'jokenpo') {
         const jogada = (args[0] || '').toLowerCase();
         const mapa = { pedra: 'pedra', p: 'pedra', papel: 'papel', pa: 'papel', tesoura: 'tesoura', t: 'tesoura' };
         const voce = mapa[jogada];
@@ -1147,13 +1463,21 @@ async function iniciar() {
         const bot = opcoes[Math.floor(Math.random() * opcoes.length)];
         const emoji = { pedra: '✊', papel: '✋', tesoura: '✌️' };
         let resultado;
+        let venceu = false;
         if (voce === bot) resultado = '🤝 Empate!';
         else if (
           (voce === 'pedra' && bot === 'tesoura') ||
           (voce === 'papel' && bot === 'pedra') ||
           (voce === 'tesoura' && bot === 'papel')
-        ) resultado = '🎉 Você ganhou! A Hu Tao... digo, a Sants Bot deixa você ganhar dessa vez. Hehe~';
-        else resultado = '😈 Eu ganhei! Melhor sorte na próxima, mortal!';
+        ) {
+          resultado = '🎉 Você ganhou! A Hu Tao... digo, a Sants Bot deixa você ganhar dessa vez. Hehe~';
+          venceu = true;
+        } else resultado = '😈 Eu ganhei! Melhor sorte na próxima, mortal!';
+        if (venceu && ehGrupo(chatId)) {
+          const cfgJkp = configGrupo(chatId);
+          cfgJkp.jokenpo[remetente] = (cfgJkp.jokenpo[remetente] || 0) + 1;
+          salvarConfigThrottled();
+        }
         await responder(`Você: ${emoji[voce]} ${voce}\nEu: ${emoji[bot]} ${bot}\n\n${resultado}`);
         return;
       }
@@ -1161,6 +1485,10 @@ async function iniciar() {
       // !quiz — pergunta de anime. Sem argumento: nova pergunta.
       // Com letra (a/b/c/d): responde a pergunta ativa.
       if (comando === 'quiz') {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
         const letra = (args[0] || '').toLowerCase();
         if (!letra) {
           // Não sobrescreve um quiz em andamento no mesmo chat.
@@ -1195,8 +1523,151 @@ async function iniciar() {
         return;
       }
 
+      // !piada — conta uma piada aleatória.
+      if (comando === 'piada') {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        await responder(`😂 ${PIADAS[Math.floor(Math.random() * PIADAS.length)]}`);
+        return;
+      }
+
+      // !ship @a @b — calcula a compatibilidade do casal.
+      if (comando === 'ship') {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        const marcadosShip = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        if (marcadosShip.length < 2) {
+          await responder('💘 Use: !ship @pessoa1 @pessoa2');
+          return;
+        }
+        const [shipA, shipB] = marcadosShip;
+        const pctShip = Math.floor(Math.random() * 101);
+        await responder(
+          `💘 *Ship:* @${shipA.split('@')[0]} + @${shipB.split('@')[0]}\n❤️ Compatibilidade: *${pctShip}%*\n${fraseShip(pctShip)}`,
+          { mentions: [shipA, shipB] },
+        );
+        return;
+      }
+
+      // !moeda — cara ou coroa.
+      if (comando === 'moeda') {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        await responder(Math.random() < 0.5 ? '🪙 Deu *cara*!' : '🪙 Deu *coroa*!');
+        return;
+      }
+
+      // !roleta — sorteia um membro do grupo.
+      if (comando === 'roleta') {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        if (!ehGrupo(chatId)) {
+          await responder('🎡 A roleta só funciona em grupo.');
+          return;
+        }
+        const participantesRoleta = await participantesDoGrupo(sock, chatId);
+        const idsRoleta = participantesRoleta.map((p) => p.id).filter((id) => id !== sock.user?.id);
+        if (idsRoleta.length === 0) {
+          await responder('🎡 Não achei ninguém no grupo para sortear.');
+          return;
+        }
+        const sorteado = idsRoleta[Math.floor(Math.random() * idsRoleta.length)];
+        await responder(`🎡 A roleta parou em @${sorteado.split('@')[0]}!`, { mentions: [sorteado] });
+        return;
+      }
+
+      // !rankjkp — ranking do jokenpô (vitórias no grupo).
+      if (comando === 'rankjkp') {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        if (!ehGrupo(chatId)) {
+          await responder('🏆 O ranking do jokenpô só funciona em grupo.');
+          return;
+        }
+        const placar = Object.entries(configGrupo(chatId).jokenpo || {})
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5);
+        if (placar.length === 0) {
+          await responder('🏆 Ninguém venceu no jokenpô ainda. Jogue com !jokenpo <pedra|papel|tesoura>!');
+          return;
+        }
+        const linhas = placar.map(([id, v], i) => `${i + 1}º @${id.split('@')[0]} — ${v} ${v === 1 ? 'vitória' : 'vitórias'}`);
+        await responder(`🏆 *Ranking do Jokenpô:*\n${linhas.join('\n')}`, { mentions: placar.map(([id]) => id) });
+        return;
+      }
+
+      // Medidores (!gay, !feio, !lindo...): porcentagem aleatória.
+      // Uso: !<medidor> [@pessoa] — sem marcação, mede quem mandou.
+      if (MEDIDORES[comando]) {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        const alvoMedidor = extrairAlvo(msg, partes) || remetente;
+        const pctMedidor = Math.floor(Math.random() * 101);
+        await responder(
+          `📊 *Medidor ${MEDIDORES[comando]}:* @${alvoMedidor.split('@')[0]} — *${pctMedidor}%*`,
+          { mentions: [alvoMedidor] },
+        );
+        return;
+      }
+
+      // Ações com membros (!tapa, !beijo, !abracar...): @a <verbo> @b.
+      if (ACOES[comando]) {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        const alvoAcao = extrairAlvo(msg, partes);
+        if (!alvoAcao) {
+          await responder(`💘 Use: !${comando} @pessoa`);
+          return;
+        }
+        if (alvoAcao === remetente) {
+          await responder('😅 Você não pode fazer isso em si mesmo, mortal!');
+          return;
+        }
+        await responder(
+          `💘 @${remetente.split('@')[0]} ${ACOES[comando]} @${alvoAcao.split('@')[0]}`,
+          { mentions: [remetente, alvoAcao] },
+        );
+        return;
+      }
+
+      // Rankings Top 5 (!rankgay, !rankcorno...): 5 membros aleatórios.
+      if (RANKS[comando]) {
+        if (!brincadeirasAtivas(chatId)) {
+          await responder('🎲 As brincadeiras estão desativadas neste grupo. Um admin pode ativar com !brincadeiras on.');
+          return;
+        }
+        if (!ehGrupo(chatId)) {
+          await responder('🏆 Os rankings só funcionam em grupo.');
+          return;
+        }
+        const participantesRank = await participantesDoGrupo(sock, chatId);
+        const idsRank = participantesRank.map((p) => p.id).filter((id) => id !== sock.user?.id);
+        if (idsRank.length < 2) {
+          await responder('🏆 Precisa de pelo menos 2 pessoas no grupo para o ranking.');
+          return;
+        }
+        const top = [...idsRank].sort(() => Math.random() - 0.5).slice(0, 5);
+        const linhasRank = top.map((id, i) => `${i + 1}º @${id.split('@')[0]} — ${Math.floor(Math.random() * 101)}%`);
+        await responder(`🏆 *Top 5 ${RANKS[comando]}:*\n${linhasRank.join('\n')}`, { mentions: top });
+        return;
+      }
+
       // !todos / !tagall / !marcar — marca todo mundo do grupo (só admins).
-      if (comando === 'todos' || comando === 'tagall' || comando === 'marcar') {
+      if (comando === 'todos' || comando === 'tagall' || comando === 'totag' || comando === 'marcar') {
         if (!ehGrupo(chatId)) {
           await responder('👥 O !todos só funciona em grupo.');
           return;
@@ -1205,6 +1676,14 @@ async function iniciar() {
         if (!ehAdmin(participantes, remetente)) {
           await responder('🛡️ Só admins do grupo podem usar o !todos.');
           return;
+        }
+        // !marcar @pessoa marca só aquela pessoa; sem marcação, marca todo mundo.
+        if (comando === 'marcar') {
+          const alvoMarcar = extrairAlvo(msg, partes);
+          if (alvoMarcar) {
+            await responder(`👉 @${alvoMarcar.split('@')[0]}`, { mentions: [alvoMarcar] });
+            return;
+          }
         }
         const ids = participantes.map((p) => p.id);
         const textoTodos = args.join(' ') || 'Atenção, pessoal!';
@@ -1254,6 +1733,350 @@ async function iniciar() {
           await responder(`👢 @${alvo.split('@')[0]} foi removido do grupo.`, { mentions: [alvo] });
         } catch {
           await responder('⚠️ Não consegui remover. O bot também precisa ser admin do grupo.');
+        }
+        return;
+      }
+
+      // !setfigban — registra outra figurinha como a fig de banir.
+      // Responda uma figurinha com !setfigban (só dono/subdono).
+      // Útil se o WhatsApp reencodar a fig BANIDO! e o hash mudar:
+      // aí é só mandar a fig salva e registrar ela com este comando.
+      if (comando === 'setfigban') {
+        if (!souDonoOuSub) {
+          await responder('🛡️ Só o dono (ou subdono) pode trocar a figurinha de banir.');
+          return;
+        }
+        const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const figCitada = citada?.stickerMessage;
+        if (!figCitada || !figCitada.fileSha256) {
+          await responder('🖼️ Responda uma figurinha com !setfigban para ela virar a fig de banir.');
+          return;
+        }
+        const hash = figCitada.fileSha256 instanceof Uint8Array
+          ? Buffer.from(figCitada.fileSha256).toString('base64')
+          : String(figCitada.fileSha256);
+        CONFIG.figBanHash = hash;
+        hashFigBanCache = null;
+        if (salvarConfig()) {
+          await responder('✅ Figurinha de banir trocada! Agora é só responder a mensagem de alguém com ela para banir.');
+        } else {
+          await responder('⚠️ Não consegui salvar. Tenta de novo.');
+        }
+        return;
+      }
+
+      // ---- Proteções do grupo (liga/desliga, só admins) ----
+      if (comando === 'antilink') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antilink', 'Anti-link', 'antilink');
+        return;
+      }
+      if (comando === 'antipay') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antipay', 'Anti-pay (mensagem de pagamento)', 'antipay');
+        return;
+      }
+      if (comando === 'antifantasma') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antifantasma', 'Anti-fantasma (mensagem invisível)', 'antifantasma');
+        return;
+      }
+      if (comando === 'xingamentos') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antipalavrao', 'Anti-palavrão', 'xingamentos');
+        return;
+      }
+      if (comando === 'autofigu') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('autofigu', 'Autofigu', 'autofigu');
+        return;
+      }
+      if (comando === 'welcome') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('welcome', 'Boas-vindas', 'welcome');
+        return;
+      }
+      if (comando === 'views') {
+        if (!(await exigeAdminGrupo())) return;
+        await toggleGrupo('antiviewonce', 'Anti view-once', 'views');
+        return;
+      }
+
+      // !cooldown <segundos> — intervalo entre comandos por pessoa.
+      if (comando === 'cooldown') {
+        if (!(await exigeAdminGrupo())) return;
+        const seg = parseInt(args[0] || '', 10);
+        if (Number.isNaN(seg) || seg < 0 || seg > 300) {
+          await responder('⏱️ Use: !cooldown <segundos> (0 a 300). Ex.: !cooldown 5');
+          return;
+        }
+        configGrupo(chatId).cooldownSeg = seg;
+        salvarConfig();
+        await responder(seg === 0 ? '⏱️ Cooldown desativado neste grupo.' : `⏱️ Cooldown de ${seg}s ativado neste grupo.`);
+        return;
+      }
+
+      // !d / !deteccao — mostra as proteções ativas neste grupo.
+      if (comando === 'd' || comando === 'deteccao') {
+        if (!ehGrupo(chatId)) {
+          await responder('🛡️ A detecção só existe em grupo.');
+          return;
+        }
+        const g = configGrupo(chatId);
+        const sim = (v) => (v ? '✅ ativado' : '❌ desativado');
+        await responder(
+          `🔍 *Detecção neste grupo:*\n\n` +
+            `🔗 Anti-link: ${sim(g.antilink)}\n` +
+            `💸 Anti-pay: ${sim(g.antipay)}\n` +
+            `👻 Anti-fantasma: ${sim(g.antifantasma)}\n` +
+            `🤬 Anti-palavrão: ${sim(g.antipalavrao)}\n` +
+            `👁️ Anti view-once: ${sim(g.antiviewonce)}\n` +
+            `🖼️ Autofigu: ${sim(g.autofigu)}\n` +
+            `👋 Boas-vindas: ${sim(g.welcome)}\n` +
+            `🎲 Brincadeiras: ${sim(g.brincadeiras)}\n` +
+            `⏱️ Cooldown: ${g.cooldownSeg}s\n` +
+            `🔇 Silenciados: ${g.mutes.length}\n` +
+            `🚫 Blacklist: ${g.blacklist.length}`,
+        );
+        return;
+      }
+
+      // !grupo f/a — fechar/abrir grupo (alias do !fechargp/!abrirgp).
+      if (comando === 'grupo') {
+        if (!(await exigeAdminGrupo())) return;
+        const modo = (args[0] || '').toLowerCase();
+        try {
+          if (modo === 'f' || modo === 'fechar' || modo === 'fechado') {
+            await sock.groupSettingUpdate(chatId, 'announcement');
+            await responder('🔒 Grupo fechado. Só admins podem falar agora.');
+          } else if (modo === 'a' || modo === 'abrir' || modo === 'aberto') {
+            await sock.groupSettingUpdate(chatId, 'not_announcement');
+            await responder('🔓 Grupo aberto. Todo mundo pode falar agora.');
+          } else {
+            await responder('🔒 Use: !grupo f (fechar) ou !grupo a (abrir)');
+          }
+        } catch {
+          await responder('⚠️ Não consegui mudar o grupo. O bot precisa ser admin.');
+        }
+        return;
+      }
+
+      // !rebaixar @pessoa — tira a administração de alguém.
+      if (comando === 'rebaixar' || comando === 'demote') {
+        if (!(await exigeAdminGrupo())) return;
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('🛡️ Use: !rebaixar @pessoa');
+          return;
+        }
+        try {
+          await sock.groupParticipantsUpdate(chatId, [alvo], 'demote');
+          await responder(`⬇️ @${alvo.split('@')[0]} não é mais admin.`, { mentions: [alvo] });
+        } catch {
+          await responder('⚠️ Não consegui rebaixar. O bot também precisa ser admin do grupo.');
+        }
+        return;
+      }
+
+      // !linkgp — gera o link de convite do grupo.
+      if (comando === 'linkgp') {
+        if (!(await exigeAdminGrupo())) return;
+        try {
+          const codigo = await sock.groupInviteCode(chatId);
+          await responder(`🔗 Link do grupo:\nhttps://chat.whatsapp.com/${codigo}`);
+        } catch {
+          await responder('⚠️ Não consegui gerar o link do grupo.');
+        }
+        return;
+      }
+
+      // !mute / !unmute — silencia (apaga as mensagens) ou dessilencia.
+      if (comando === 'mute' || comando === 'unmute') {
+        if (!(await exigeAdminGrupo())) return;
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder(`🔇 Use: !${comando} @pessoa`);
+          return;
+        }
+        const g = configGrupo(chatId);
+        if (comando === 'mute') {
+          const participantes = await participantesDoGrupo(sock, chatId);
+          if (ehAdmin(participantes, alvo)) {
+            await responder('🛡️ Não dá para silenciar um admin.');
+            return;
+          }
+          if (!g.mutes.includes(alvo)) {
+            g.mutes.push(alvo);
+            salvarConfig();
+          }
+          await responder(`🔇 @${alvo.split('@')[0]} foi silenciado. As mensagens dele serão apagadas.`, { mentions: [alvo] });
+        } else {
+          g.mutes = g.mutes.filter((id) => id !== alvo);
+          salvarConfig();
+          await responder(`🔊 @${alvo.split('@')[0]} não está mais silenciado.`, { mentions: [alvo] });
+        }
+        return;
+      }
+
+      // !blacklist / !unblacklist — mensagens apagadas; quem entra é expulso.
+      if (comando === 'blacklist' || comando === 'unblacklist') {
+        if (!(await exigeAdminGrupo())) return;
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder(`🚫 Use: !${comando} @pessoa`);
+          return;
+        }
+        const g = configGrupo(chatId);
+        if (comando === 'blacklist') {
+          const participantes = await participantesDoGrupo(sock, chatId);
+          if (ehAdmin(participantes, alvo)) {
+            await responder('🛡️ Não dá para colocar um admin na blacklist.');
+            return;
+          }
+          if (!g.blacklist.includes(alvo)) {
+            g.blacklist.push(alvo);
+            salvarConfig();
+          }
+          await responder(`🚫 @${alvo.split('@')[0]} entrou para a blacklist.`, { mentions: [alvo] });
+        } else {
+          g.blacklist = g.blacklist.filter((id) => id !== alvo);
+          salvarConfig();
+          await responder(`✅ @${alvo.split('@')[0]} saiu da blacklist.`, { mentions: [alvo] });
+        }
+        return;
+      }
+
+      // !adverter @pessoa — advertência; 3 advertências = ban.
+      if (comando === 'adverter') {
+        if (!(await exigeAdminGrupo())) return;
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('⚠️ Use: !adverter @pessoa');
+          return;
+        }
+        if (alvo === remetente) {
+          await responder('😅 Você não pode se advertir!');
+          return;
+        }
+        const g = configGrupo(chatId);
+        g.advertencias[alvo] = (g.advertencias[alvo] || 0) + 1;
+        const n = g.advertencias[alvo];
+        salvarConfig();
+        if (n >= 3) {
+          delete g.advertencias[alvo];
+          salvarConfig();
+          try {
+            await sock.groupParticipantsUpdate(chatId, [alvo], 'remove');
+            await responder(`👢 @${alvo.split('@')[0]} chegou a 3 advertências e foi removido do grupo.`, { mentions: [alvo] });
+          } catch {
+            await responder('⚠️ Não consegui remover. O bot também precisa ser admin do grupo.');
+          }
+        } else {
+          await responder(`⚠️ @${alvo.split('@')[0]} recebeu uma advertência (${n}/3).`, { mentions: [alvo] });
+        }
+        return;
+      }
+
+      // !inativos [n] — lista quem falou menos de n vezes (sem n: nunca falou).
+      if (comando === 'inativos') {
+        if (!(await exigeAdminGrupo())) return;
+        const limite = args[0] !== undefined ? parseInt(args[0], 10) : 1;
+        if (Number.isNaN(limite) || limite < 0) {
+          await responder('📉 Use: !inativos [n] — ex.: !inativos 5');
+          return;
+        }
+        const participantes = await participantesDoGrupo(sock, chatId);
+        const g = configGrupo(chatId);
+        const lista = participantes
+          .map((p) => p.id)
+          .filter((id) => id !== sock.user?.id && (g.atividade[id] || 0) < limite);
+        if (lista.length === 0) {
+          await responder('📉 Ninguém com tão pouca atividade por aqui.');
+          return;
+        }
+        const linhas = lista.map((id) => `• @${id.split('@')[0]} — ${g.atividade[id] || 0} mensagens`);
+        await responder(`📉 *Inativos (menos de ${limite} ${limite === 1 ? 'mensagem' : 'mensagens'}):*\n${linhas.join('\n')}`, { mentions: lista });
+        return;
+      }
+
+      // !tempo-pg fechar/abrir HH:MM — programa fechar/abrir o grupo
+      // no horário (todos os dias). !tempo-pg off cancela.
+      if (comando === 'tempo-pg') {
+        if (!(await exigeAdminGrupo())) return;
+        const acao = (args[0] || '').toLowerCase();
+        const g = configGrupo(chatId);
+        if (acao === 'off' || acao === 'cancelar') {
+          g.fecharEm = null;
+          g.abrirEm = null;
+          salvarConfig();
+          await responder('🕐 Programação de fechar/abrir cancelada.');
+          return;
+        }
+        const hhmm = args[1] || '';
+        if ((acao !== 'fechar' && acao !== 'abrir') || !/^\d{1,2}:\d{2}$/.test(hhmm)) {
+          await responder('🕐 Use: !tempo-pg fechar HH:MM | !tempo-pg abrir HH:MM | !tempo-pg off');
+          return;
+        }
+        if (acao === 'fechar') g.fecharEm = hhmm;
+        else g.abrirEm = hhmm;
+        salvarConfig();
+        agendarUmTempoPg(sock, chatId, acao === 'fechar' ? 'fecharEm' : 'abrirEm', hhmm, acao === 'fechar' ? 'announcement' : 'not_announcement');
+        await responder(`🕐 O grupo vai ${acao === 'fechar' ? 'fechar' : 'abrir'} às ${hhmm} (todos os dias).`);
+        return;
+      }
+
+      // !addsticker — salva a figurinha respondida na pasta stickers/.
+      if (comando === 'addsticker') {
+        const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const stickerCitada = citada?.stickerMessage;
+        const stickerDireta = msg.message?.stickerMessage;
+        if (!stickerCitada && !stickerDireta) {
+          await responder('🏷️ Para salvar, responda uma figurinha com !addsticker.');
+          return;
+        }
+        try {
+          const mensagemSticker = stickerCitada ? { key: msg.key, message: citada } : msg;
+          const buffer = await downloadMediaMessage(mensagemSticker, 'buffer', {});
+          if (!buffer) {
+            await responder('⚠️ Não consegui baixar essa figurinha.');
+            return;
+          }
+          const pasta = path.join(__dirname, 'stickers');
+          fs.mkdirSync(pasta, { recursive: true });
+          const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 12);
+          fs.writeFileSync(path.join(pasta, `${hash}.webp`), buffer);
+          await responder(`✅ Figurinha salva como ${hash}.webp`);
+        } catch {
+          await responder('⚠️ Não consegui salvar essa figurinha.');
+        }
+        return;
+      }
+
+      // !backup — resumo + arquivo config.json (só o dono).
+      if (comando === 'backup') {
+        if (!souDono) {
+          await responder('👑 Só o dono pode fazer backup.');
+          return;
+        }
+        try {
+          const resumo =
+            `📦 *Backup do Sants Bot*\n\n` +
+            `👑 Dono: ${CONFIG.dono || 'não definido'}\n` +
+            `👥 Subdonos: ${CONFIG.subdonos.length}\n` +
+            `❗ Prefixo: ${PREFIXO}\n` +
+            `👥 Grupos configurados: ${Object.keys(CONFIG.grupos || {}).length}`;
+          await responder(resumo);
+          await sock.sendMessage(
+            chatId,
+            {
+              document: fs.readFileSync(CAMINHO_CONFIG),
+              fileName: 'sants-bot-config.json',
+              mimetype: 'application/json',
+            },
+            { quoted: msg },
+          );
+        } catch {
+          await responder('⚠️ Não consegui gerar o backup.');
         }
         return;
       }
@@ -1462,9 +2285,9 @@ async function iniciar() {
         return;
       }
 
-      // !reiniciar — reinicia o bot (dono e subdonos).
+      // !reiniciar / !restart — reinicia o bot (dono e subdonos).
       // O processo sai; no Termux, rode npm start de novo para ligar.
-      if (comando === 'reiniciar') {
+      if (comando === 'reiniciar' || comando === 'restart') {
         if (!souDonoOuSub) {
           await responder('👑 Só o dono (ou subdono) pode reiniciar o bot.');
           return;
