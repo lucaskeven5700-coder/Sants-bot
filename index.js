@@ -36,6 +36,10 @@ import makeWASocket, {
   fetchLatestWaWebVersion,
   useMultiFileAuthState,
   downloadMediaMessage,
+  generateWAMessageFromContent,
+  getMediaKeys,
+  prepareWAMessageMedia,
+  proto,
 } from '@whiskeysockets/baileys';
 import qrcode from 'qrcode-terminal';
 import pino from 'pino';
@@ -713,6 +717,253 @@ async function converterVideoParaSticker(buffer) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Figurinha com som (sound sticker) — formato novo do WhatsApp (nov/2026).
+//
+// O WhatsApp representa a figurinha sonora como uma StickerMessage que
+// carrega uma AudioMessage no campo 26, embrulhada num FutureProofMessage
+// no campo 134 de Message:
+//
+//   Message
+//    └─ 134 FutureProofMessage
+//         └─ 1 Message
+//              └─ 26 StickerMessage (WebP animado)
+//                   └─ 26 AudioMessage (Ogg/Opus + streamingSidecar)
+//
+// Esses campos não existem no protobuf do Baileys 7.1.0, então os bytes
+// são montados aqui e anexados por um encoder adaptado (ver
+// https://github.com/WhiskeySockets/Baileys/issues/2932 e o bot de
+// referência https://github.com/coelhobugado/whatsapp-figurinhas-com-som).
+// O formato vem de engenharia reversa e pode mudar em versões futuras
+// do WhatsApp. Se o envio com som falhar, o bot manda a figurinha
+// animada sem som (fallback).
+const SOUND_STICKER_BYTES = Symbol.for('sants-bot.figsom.wrapper');
+const CAMPO_STICKER = 26;        // Message.stickerMessage
+const CAMPO_STICKER_AUDIO = 26;  // StickerMessage.<áudio>, ausente no proto do Baileys
+const CAMPO_SOM_WRAPPER = 134;   // Message.<FutureProof da fig sonora>, ausente no proto
+const CAMPO_FUTURE_PROOF = 1;
+const SIDECAR_CHUNK = 64 * 1024;
+
+function varintProto(valor) {
+  const bytes = [];
+  do {
+    let byte = valor % 128;
+    valor = Math.floor(valor / 128);
+    if (valor) byte |= 0x80;
+    bytes.push(byte);
+  } while (valor);
+  return Buffer.from(bytes);
+}
+
+/** Campo protobuf do tipo "length-delimited" (wire type 2). */
+function campoLengthProto(campo, payload) {
+  return Buffer.concat([varintProto(campo * 8 + 2), varintProto(payload.length), payload]);
+}
+
+/** Bytes do FutureProofMessage que vai no campo 134. */
+function montarWrapperFigSom(sticker, audio) {
+  const stickerBytes = Buffer.concat([
+    proto.Message.StickerMessage.encode(sticker).finish(),
+    campoLengthProto(CAMPO_STICKER_AUDIO, proto.Message.AudioMessage.encode(audio).finish()),
+  ]);
+  const innerMessage = campoLengthProto(CAMPO_STICKER, stickerBytes);
+  return campoLengthProto(CAMPO_FUTURE_PROOF, innerMessage);
+}
+
+let encoderFigSomInstalado = false;
+/**
+ * Troca `proto.Message.encode` por uma versão que, para mensagens
+ * marcadas, envia o envelope 134 no lugar do campo 26. As demais
+ * mensagens passam direto pelo original. O Baileys chama essa função
+ * também ao copiar a mensagem para os outros aparelhos do remetente
+ * (deviceSentMessage), então a cópia sai no mesmo formato.
+ */
+function instalarEncoderFigSom() {
+  if (encoderFigSomInstalado) return;
+  const original = proto.Message.encode;
+  const patched = function encode(message, writer) {
+    const wrapper = message?.[SOUND_STICKER_BYTES];
+    if (!wrapper) return original.call(proto.Message, message, writer);
+    // `stickerMessage` fica no objeto só para o Baileys marcar
+    // mediatype="sticker" na stanza.
+    const { stickerMessage: _soParaOBaileys, ...rest } = message;
+    const out = original.call(proto.Message, rest, writer);
+    out.uint32(CAMPO_SOM_WRAPPER * 8 + 2).bytes(wrapper);
+    return out;
+  };
+  proto.Message.encode = patched;
+  encoderFigSomInstalado = true;
+}
+
+/** Campos "length-delimited" de primeiro nível de um protobuf: [número do campo, bytes]. */
+function camposLengthProto(data) {
+  const fields = [];
+  let pos = 0;
+  const varintAt = () => {
+    let result = 0, shift = 0, byte;
+    do {
+      if (pos >= data.length) throw new Error('protobuf truncado');
+      byte = data[pos++];
+      result += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+    } while (byte & 0x80);
+    return result;
+  };
+  while (pos < data.length) {
+    const tag = varintAt(), field = Math.floor(tag / 8), wire = tag % 8;
+    if (wire === 0) varintAt();
+    else if (wire === 1) pos += 8;
+    else if (wire === 5) pos += 4;
+    else if (wire === 2) { const size = varintAt(); fields.push([field, data.subarray(pos, pos + size)]); pos += size; }
+    else throw new Error(`tipo de campo ${wire} não suportado`);
+    if (pos > data.length) throw new Error('protobuf truncado');
+  }
+  return fields;
+}
+
+const campoBytesProto = (data, campo) => camposLengthProto(data).find(([n]) => n === campo)?.[1];
+
+/** Lê o envelope 134 → 1 → 26 (figurinha) → 26 (áudio) de uma Message. Undefined se não for figurinha com som. */
+function lerFigSom(message) {
+  try {
+    const wrapper = campoBytesProto(message, CAMPO_SOM_WRAPPER);
+    const inner = wrapper && campoBytesProto(wrapper, CAMPO_FUTURE_PROOF);
+    const stickerBytes = inner && campoBytesProto(inner, CAMPO_STICKER);
+    if (!stickerBytes) return undefined;
+    const audioBytes = campoBytesProto(stickerBytes, CAMPO_STICKER_AUDIO);
+    return {
+      sticker: proto.Message.StickerMessage.decode(stickerBytes),
+      audio: audioBytes ? proto.Message.AudioMessage.decode(audioBytes) : undefined,
+    };
+  } catch { return undefined; }
+}
+
+/** Bytes da tag do campo 134 tipo 2: procura rápida antes de ler os campos. */
+const TAG_SOM = Buffer.from([0xb2, 0x08]);
+let decoderFigSomInstalado = false;
+/**
+ * O Baileys joga fora os campos que não conhece, então uma figurinha
+ * com som RECEBIDA chegaria vazia. Este decoder adaptado lê o envelope
+ * 134 antes que ele se perca e devolve a mensagem como uma figurinha
+ * comum (`stickerMessage`), com o áudio guardado nela. As demais
+ * mensagens saem exatamente como antes.
+ */
+function instalarDecoderFigSom() {
+  if (decoderFigSomInstalado) return;
+  const original = proto.Message.decode;
+  const patched = function decode(...args) {
+    const [source, length] = args;
+    let bytes;
+    if (source instanceof Uint8Array) bytes = source;
+    else if (source && typeof length === 'number') bytes = source.buf.subarray(source.pos, source.pos + length);
+    const message = original.apply(proto.Message, args);
+    if (bytes && !message.stickerMessage && Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf(TAG_SOM) >= 0) {
+      const sound = lerFigSom(bytes);
+      if (sound) {
+        if (sound.audio) sound.sticker.soundStickerAudio = sound.audio;
+        message.stickerMessage = sound.sticker;
+      }
+    }
+    return message;
+  };
+  proto.Message.decode = patched;
+  decoderFigSomInstalado = true;
+}
+
+/**
+ * streamingSidecar do áudio: um HMAC-SHA256 truncado em 10 bytes para
+ * cada bloco de 64 KiB do arquivo cifrado, encadeado com os 16 bytes
+ * anteriores (o IV, no primeiro bloco). Refaz a cifragem com a mesma
+ * mediaKey do upload e confere o hash antes de confiar no resultado.
+ */
+async function criarSidecarAudio(audio, mediaKey, fileEncSha256) {
+  const { iv, cipherKey, macKey } = await getMediaKeys(Buffer.from(mediaKey), 'audio');
+  if (!iv || !cipherKey || !macKey) throw new Error('Não consegui derivar as chaves do áudio.');
+  const cipher = crypto.createCipheriv('aes-256-cbc', cipherKey, iv);
+  const encrypted = Buffer.concat([cipher.update(audio), cipher.final()]);
+  const mac = crypto.createHmac('sha256', macKey).update(iv).update(encrypted).digest().subarray(0, 10);
+  const hash = crypto.createHash('sha256').update(encrypted).update(mac).digest();
+  if (hash.length !== fileEncSha256.length || !crypto.timingSafeEqual(hash, Buffer.from(fileEncSha256)))
+    throw new Error('O áudio cifrado não confere com o que foi enviado ao servidor.');
+  const parts = [];
+  for (let start = 0; start < encrypted.length; start += SIDECAR_CHUNK) {
+    const previous = start === 0 ? iv : encrypted.subarray(start - 16, start);
+    const chunk = encrypted.subarray(start, start + SIDECAR_CHUNK);
+    parts.push(crypto.createHmac('sha256', macKey).update(previous).update(chunk).digest().subarray(0, 10));
+  }
+  return Buffer.concat(parts);
+}
+
+/**
+ * Converte o áudio de um vídeo para Ogg/Opus mono 48 kHz (formato que
+ * a figurinha com som exige), com no máximo 10 segundos. Tenta
+ * bitrates decrescentes para ficar abaixo de 1 MB. Devolve null se o
+ * vídeo não tiver áudio ou se o ffmpeg falhar.
+ */
+async function converterAudioParaOgg(buffer) {
+  const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const tmpIn = path.join(__dirname, `.figsom-${sufixo}.mp4`);
+  const tmpOut = path.join(__dirname, `.figsom-${sufixo}.ogg`);
+  fs.writeFileSync(tmpIn, buffer);
+  try {
+    for (const bitrate of [64, 48, 32]) {
+      try {
+        await execFileAsync('ffmpeg', [
+          '-y', '-i', tmpIn, '-t', '10',
+          '-vn', '-map', '0:a:0',
+          '-c:a', 'libopus', '-ac', '1', '-ar', '48000',
+          '-b:a', `${bitrate}k`, tmpOut,
+        ]);
+        const out = fs.readFileSync(tmpOut);
+        if (out.length > 0 && out.length <= 1000000) return out;
+      } catch {}
+    }
+    try { return fs.readFileSync(tmpOut); } catch { return null; }
+  } finally {
+    try { fs.unlinkSync(tmpIn); } catch {}
+    try { fs.unlinkSync(tmpOut); } catch {}
+  }
+}
+
+/** Sobe o áudio da figurinha (com o streamingSidecar). */
+async function subirAudioFigSom(sock, audio) {
+  const sound = await prepareWAMessageMedia(
+    { audio, mimetype: 'audio/ogg; codecs=opus', seconds: 1 },
+    { upload: sock.waUploadToServer, mediaUploadTimeoutMs: 60000 },
+  );
+  const audioMessage = sound.audioMessage;
+  if (!audioMessage?.mediaKey || !audioMessage.fileEncSha256) throw new Error('Falha ao preparar o áudio da figurinha.');
+  audioMessage.streamingSidecar = await criarSidecarAudio(audio, audioMessage.mediaKey, audioMessage.fileEncSha256);
+  return audioMessage;
+}
+
+/**
+ * Faz upload das duas mídias (ao mesmo tempo), monta a mensagem sonora
+ * e envia. Devolve o id da mensagem enviada.
+ */
+async function enviarFigSom(sock, chatId, { sticker, audio, duracaoMs, citado }) {
+  if (!sock.user?.id) throw new Error('Socket ainda não autenticado.');
+  const [visual, audioMessage] = await Promise.all([
+    prepareWAMessageMedia(
+      { sticker, isAnimated: true, width: 512, height: 512 },
+      { upload: sock.waUploadToServer, mediaUploadTimeoutMs: 60000 },
+    ),
+    subirAudioFigSom(sock, audio),
+  ]);
+  if (!visual.stickerMessage) throw new Error('Falha ao preparar as mídias da figurinha.');
+  audioMessage.seconds = Math.max(1, Math.ceil(duracaoMs / 1000));
+
+  const message = generateWAMessageFromContent(chatId, visual, { userJid: sock.user.id, quoted: citado });
+  const content = message.message;
+  if (!content?.stickerMessage || !message.key.id) throw new Error('Falha ao montar a mensagem.');
+  content.stickerMessage.isAnimated = true;
+  content[SOUND_STICKER_BYTES] = montarWrapperFigSom(content.stickerMessage, audioMessage);
+
+  instalarEncoderFigSom();
+  await sock.relayMessage(chatId, content, { messageId: message.key.id });
+  return message.key.id;
+}
+
 /** Extrai o alvo de um comando de moderação: @mencionado ou mensagem citada. */
 function extrairAlvo(msg, partes) {
   const m = msg.message || {};
@@ -774,6 +1025,10 @@ const INTERVALOS_RECONEXAO_S = [3, 3, 5, 10, 10, 15, 30, 30, 30, 30];
 let AVISOU_MODO_CODIGO = false;
 
 async function iniciar() {
+  // Figurinha com som: instala os patches do proto (encoder para enviar
+  // e decoder para receber) antes de qualquer mensagem passar por aqui.
+  instalarEncoderFigSom();
+  instalarDecoderFigSom();
   const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH);
   // Tem sessão salva? No Baileys 7, `creds.registered` só vira true no
   // pareamento por CÓDIGO — quem conectou por QR fica com registered:
@@ -1264,6 +1519,56 @@ async function iniciar() {
           return;
         }
         await sock.sendMessage(chatId, { sticker: webp }, { quoted: msg });
+        return;
+      }
+
+      // !figsom — figurinha com som: responda um vídeo (até 10s) com
+      // o comando. O vídeo vira figurinha animada com o próprio áudio.
+      if (comando === 'figsom' || comando === 'figurasom' || comando === 'soundsticker') {
+        const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const videoCitada = citada?.videoMessage;
+        const videoDireto = msg.message?.videoMessage;
+        if (!videoCitada && !videoDireto) {
+          await responder('🎵 Para criar uma figurinha com som, responda um vídeo (até 10 segundos) com !figsom.');
+          return;
+        }
+        const segundos = videoCitada?.seconds ?? videoDireto?.seconds;
+        if (segundos && segundos > 10) {
+          await responder(`⏱️ O vídeo tem ${segundos} segundos — o máximo para figurinha com som é 10 segundos. Manda um vídeo mais curto.`);
+          return;
+        }
+        const mensagemMidia = videoCitada ? { key: msg.key, message: citada } : msg;
+        const buffer = await downloadMediaMessage(mensagemMidia, 'buffer', {});
+        // Converte o vídeo (imagem animada) e o áudio (ogg/opus) em paralelo.
+        const [webp, ogg] = await Promise.all([
+          converterVideoParaSticker(buffer),
+          converterAudioParaOgg(buffer),
+        ]);
+        if (!webp) {
+          await responder('⚠️ Não consegui criar a figurinha animada. Confira se o vídeo é válido (mp4, até 10s) e se o ffmpeg está instalado no Termux.');
+          return;
+        }
+        if (!ogg) {
+          await responder('🔇 Esse vídeo não tem som — manda um vídeo com áudio para criar a figurinha com som (ou usa !figurinha para a versão sem som).');
+          return;
+        }
+        try {
+          await enviarFigSom(sock, chatId, {
+            sticker: webp,
+            audio: ogg,
+            duracaoMs: Math.min(10000, Math.round((segundos || 5) * 1000)),
+            citado: msg,
+          });
+        } catch (e) {
+          console.error('Erro ao enviar figurinha com som:', e);
+          // Fallback: manda a figurinha animada sem som.
+          try {
+            await sock.sendMessage(chatId, { sticker: webp }, { quoted: msg });
+            await responder('⚠️ O som não foi — mandei a figurinha animada sem som. (A figurinha com som é um recurso novo e pode não funcionar em todo aparelho.)');
+          } catch {
+            await responder('⚠️ Não consegui enviar a figurinha com som.');
+          }
+        }
         return;
       }
 

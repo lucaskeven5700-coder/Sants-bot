@@ -56,6 +56,7 @@ Exemplo:
 | Comando | O que faz |
 | --- | --- |
 | `!figurinha` | Responda uma imagem ou um vídeo (até 10 segundos) para virar figurinha (vídeo vira figurinha animada) |
+| `!figsom` | Responda um vídeo (até 10 segundos) para virar figurinha animada **com o som do vídeo** (recurso novo do WhatsApp; pode não funcionar em aparelhos sem a atualização) |
 | `!sticker` | Mesmo que `!figurinha` |
 | `!todos [mensagem]` | Marca todo mundo do grupo (só admins) |
 | `!tagall` | Mesmo que `!todos` |
