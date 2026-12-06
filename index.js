@@ -58,7 +58,7 @@ import {
   textoMenuAdm,
   textoMenuBrincadeiras,
   textoMenuDono,
-  textoDona,
+  textoDono,
   textoChegadaDona,
   textoSaidaDona,
   textoChegadaSubdona,
@@ -77,14 +77,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const CAMINHO_CONFIG = path.join(__dirname, 'config.json');
 // Config do bot — salva em config.json (não vai para o GitHub):
-// dona, subdonas e prefixo. A dona muda tudo isso pelo WhatsApp.
+// dono, subdonas e prefixo. O dono muda tudo isso pelo WhatsApp.
 function carregarConfig() {
   // grupos: configurações por grupo (antis, mutes, blacklist,
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
   const padrao = { dono: null, subdonos: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [] };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
-  // como dona inicial quando ainda não tem config salva.
+  // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
   if (donoEnv) padrao.dono = `${donoEnv}@s.whatsapp.net`;
   try {
@@ -205,7 +205,7 @@ async function pnDeJid(sock, jid) {
 }
 
 // 'dono' | 'subdona' | null — quem o bot nunca expulsa, adverte ou
-// coloca na blacklist: a dona e as subdonas (vale LID e PN).
+// coloca na blacklist: o dono e as subdonas (vale LID e PN).
 async function motivoProtegido(sock, userId) {
   if (!userId) return null;
   if (ehDono(userId)) return 'dono';
@@ -280,7 +280,7 @@ async function obterFigBan() {
 
 // Hash (SHA-256, base64) da figurinha de banido — é assim que o bot
 // reconhece a fig quando alguém manda ela de volta (o WhatsApp guarda
-// o hash do arquivo em fileSha256). Se a dona registrar outra fig com
+// o hash do arquivo em fileSha256). Se o dono registrar outra fig com
 // !setfigban, o hash salvo em config.json vale no lugar deste.
 let hashFigBanCache = null;
 async function obterHashFigBan() {
@@ -1354,7 +1354,7 @@ async function iniciar() {
     const cfg = configGrupo(id);
     try {
       if (action === 'add') {
-        // A dona/subdona nunca é expulsa por blacklist.
+        // O dono/subdona nunca é expulso por blacklist.
         const naBlacklist = participants.filter((p) => cfg.blacklist.includes(p));
         const paraRemover = [];
         for (const p of naBlacklist) {
@@ -1363,7 +1363,7 @@ async function iniciar() {
         if (paraRemover.length > 0) {
           await sock.groupParticipantsUpdate(id, paraRemover, 'remove');
         }
-        // Saudação especial quando a dona ou uma subdona entra no grupo.
+        // Saudação especial quando o dono ou uma subdona entra no grupo.
         const protegidos = new Set();
         for (const p of participants) {
           const tipo = await motivoProtegido(sock, p);
@@ -1386,7 +1386,7 @@ async function iniciar() {
           }
         }
       } else if (action === 'remove') {
-        // Despedida quando a dona ou uma subdona sai do grupo.
+        // Despedida quando o dono ou uma subdona sai do grupo.
         for (const p of participants) {
           const tipo = await motivoProtegido(sock, p);
           if (tipo === 'dono') {
@@ -1409,8 +1409,8 @@ async function iniciar() {
     const remetente = msg.key.participant || chatId; // quem enviou
     // Baileys 7: o remetente pode vir como LID (@lid) e o número de
     // telefone fica no campo alternativo (participantAlt / remoteJidAlt).
-    // A dona/subdona pode estar salva com o número — por isso as
-    // verificações de dona consideram as duas formas.
+    // O dono/subdona pode estar salvo com o número — por isso as
+    // verificações de dono consideram as duas formas.
     const remetenteAlt = msg.key.participantAlt || msg.key.remoteJidAlt || null;
     const souDono = ehDono(remetente) || (remetenteAlt ? ehDono(remetenteAlt) : false);
     const souDonoOuSub =
@@ -1419,7 +1419,7 @@ async function iniciar() {
     // ------------------------------------------------------------------
     // Proteção do grupo (antes dos comandos): mutes, blacklist, anti-link,
     // anti-pay, anti-fantasma, anti-palavrão e anti view-once.
-    // Só vale em grupo; admins e dona/subdona são isentas das exclusões.
+    // Só vale em grupo; admins e dono/subdona são isentos das exclusões.
     // ------------------------------------------------------------------
     const ehGrupoMsg = ehGrupo(chatId);
     const apagarAtual = async () => {
@@ -1558,13 +1558,13 @@ async function iniciar() {
     // manda a fig marcando a pessoa) e o bot expulsa ela do grupo.
     // A fig é reconhecida pelo hash do arquivo (fileSha256): só a fig
     // de banido dispara isso, qualquer outra figurinha é ignorada.
-    // Modo só dona (!mododono): no grupo, só a dona usa os comandos
+    // Modo só dono (!mododono): no grupo, só o dono usa os comandos
     // (e o ban por figurinha). As proteções automáticas (anti-link etc.)
     // continuam valendo para todo mundo.
     const stickerMsg = msg.message?.stickerMessage;
     if (ehGrupoMsg && configGrupo(chatId).soDono && !souDono && (interpretado || stickerMsg)) {
       await sock.sendMessage(chatId, {
-        text: `👑 @${remetente.split('@')[0]} o bot está no modo só dona neste grupo.`,
+        text: `👑 @${remetente.split('@')[0]} o bot está no modo só dono neste grupo.`,
         mentions: [remetente],
       }).catch(() => {});
       return;
@@ -1702,8 +1702,8 @@ async function iniciar() {
         return;
       }
 
-      // !menudono — menu da dona do bot.
-      if (comando === 'menudono' || comando === 'dono2' || comando === 'menudona') {
+      // !menudono — menu do dono do bot.
+      if (comando === 'menudono' || comando === 'dono2') {
         const mencoesDono = CONFIG.dono ? [CONFIG.dono] : [];
         await responder(textoMenuDono(CONFIG.dono, PREFIXO), { mentions: mencoesDono });
         return;
@@ -2380,12 +2380,12 @@ async function iniciar() {
       }
 
       // !setfigban — registra outra figurinha como a fig de banir.
-      // Responda uma figurinha com !setfigban (só dona/subdona).
+      // Responda uma figurinha com !setfigban (só dono/subdona).
       // Útil se o WhatsApp reencodar a fig BANIDO! e o hash mudar:
       // aí é só mandar a fig salva e registrar ela com este comando.
       if (comando === 'setfigban') {
         if (!souDonoOuSub) {
-          await responder('🛡️ Só a dona (ou subdona) pode trocar a figurinha de banir.');
+          await responder('🛡️ Só o dono (ou subdona) pode trocar a figurinha de banir.');
           return;
         }
         const citada = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
@@ -2408,10 +2408,10 @@ async function iniciar() {
       }
 
       // !delfigban — remove a figurinha de banir personalizada e volta
-      // para a fig BANIDO! original (só dona/subdona).
+      // para a fig BANIDO! original (só dono/subdona).
       if (comando === 'delfigban') {
         if (!souDonoOuSub) {
-          await responder('🛡️ Só a dona (ou subdona) pode remover a figurinha de banir.');
+          await responder('🛡️ Só o dono (ou subdona) pode remover a figurinha de banir.');
           return;
         }
         if (!CONFIG.figBanHash) {
@@ -2734,16 +2734,16 @@ async function iniciar() {
         return;
       }
 
-      // !backup — resumo + arquivo config.json (só a dona).
+      // !backup — resumo + arquivo config.json (só o dono).
       if (comando === 'backup') {
         if (!souDono) {
-          await responder('👑 Só a dona pode fazer backup.');
+          await responder('👑 Só o dono pode fazer backup.');
           return;
         }
         try {
           const resumo =
             `📦 *Backup do Sants Bot*\n\n` +
-            `👑 Dona: ${CONFIG.dono || 'não definido'}\n` +
+            `👑 Dono: ${CONFIG.dono || 'não definido'}\n` +
             `👥 Subdonas: ${CONFIG.subdonos.length}\n` +
             `❗ Prefixo: ${PREFIXO}\n` +
             `👥 Grupos configurados: ${Object.keys(CONFIG.grupos || {}).length}`;
@@ -2763,14 +2763,14 @@ async function iniciar() {
         return;
       }
 
-      // !mododono on/off — no grupo, só a dona usa os comandos do bot.
-      if (comando === 'mododono' || comando === 'sodono' || comando === 'mododona' || comando === 'sodona') {
+      // !mododono on/off — no grupo, só o dono usa os comandos do bot.
+      if (comando === 'mododono' || comando === 'sodono') {
         if (!souDono) {
-          await responder('👑 Só a dona pode ligar o modo só dona.');
+          await responder('👑 Só o dono pode ligar o modo só dono.');
           return;
         }
         if (!ehGrupo(chatId)) {
-          await responder('👑 O modo só dona só faz sentido em grupo.');
+          await responder('👑 O modo só dono só faz sentido em grupo.');
           return;
         }
         const v = (args[0] || '').toLowerCase();
@@ -2778,22 +2778,22 @@ async function iniciar() {
         if (['on', '1', 'ligar', 'ativar'].includes(v)) {
           g.soDono = true;
           salvarConfig();
-          await responder('👑 Modo só dona ativado neste grupo. Só a dona pode usar os comandos agora.');
+          await responder('👑 Modo só dono ativado neste grupo. Só o dono pode usar os comandos agora.');
         } else if (['off', '0', 'desligar', 'desativar'].includes(v)) {
           g.soDono = false;
           salvarConfig();
-          await responder('👑 Modo só dona desativado neste grupo. Todo mundo pode usar o bot de novo.');
+          await responder('👑 Modo só dono desativado neste grupo. Todo mundo pode usar o bot de novo.');
         } else {
           await responder(`👑 Modo só dono: ${g.soDono ? 'ativado' : 'desativado'}.\nUse: !mododono on/off`);
         }
         return;
       }
 
-      // !bangp [id] — bane um grupo de usar o bot (só a dona).
+      // !bangp [id] — bane um grupo de usar o bot (só o dono).
       // Sem id, bane o grupo onde o comando foi enviado.
       if (comando === 'bangp' || comando === 'bangrupo') {
         if (!souDono) {
-          await responder('👑 Só a dona pode banir um grupo.');
+          await responder('👑 Só o dono pode banir um grupo.');
           return;
         }
         const arg = (args[0] || '').replace(/[^0-9@.]/g, '');
@@ -2814,12 +2814,12 @@ async function iniciar() {
         return;
       }
 
-      // !desbangp [id] — desbane um grupo (só a dona).
+      // !desbangp [id] — desbane um grupo (só o dono).
       // Precisa do id (rode no privado com o bot): um grupo banido não
       // consegue mandar o comando de dentro dele, porque o bot ignora tudo.
       if (comando === 'desbangp' || comando === 'unbangp') {
         if (!souDono) {
-          await responder('👑 Só a dona pode desbanir um grupo.');
+          await responder('👑 Só o dono pode desbanir um grupo.');
           return;
         }
         const arg = (args[0] || '').replace(/[^0-9@.]/g, '');
@@ -2842,10 +2842,10 @@ async function iniciar() {
         return;
       }
 
-      // !listabangp — lista os grupos banidos (só a dona).
+      // !listabangp — lista os grupos banidos (só o dono).
       if (comando === 'listabangp') {
         if (!souDono) {
-          await responder('👑 Só a dona pode ver a lista de grupos banidos.');
+          await responder('👑 Só o dono pode ver a lista de grupos banidos.');
           return;
         }
         const lista = CONFIG.gruposBanidos || [];
@@ -2926,26 +2926,26 @@ async function iniciar() {
         return;
       }
 
-      // !dono — quadro imponente com a dona e as subdonas do bot.
-      if (comando === 'dono' || comando === 'dona') {
+      // !dono — quadro imponente com o dono e as subdonas do bot.
+      if (comando === 'dono') {
         await responder(
-          textoDona(CONFIG.dono, CONFIG.subdonos),
+          textoDono(CONFIG.dono, CONFIG.subdonos),
           { mentions: [CONFIG.dono, ...CONFIG.subdonos].filter(Boolean) },
         );
         return;
       }
 
-      // !setdono — muda a dona do bot (só a dona atual).
-      // Se ainda não tem dona, a primeira pessoa a usar vira dona —
+      // !setdono — muda o dono do bot (só o dono atual).
+      // Se ainda não tem dono, a primeira pessoa a usar vira dona —
       // por isso o primeiro !setdono precisa ser no privado com o bot,
       // nunca no grupo, ou configure DONO_BOT no Termux.
-      if (comando === 'setdono' || comando === 'setdona') {
+      if (comando === 'setdono') {
         if (!CONFIG.dono && ehGrupo(chatId)) {
-          await responder('👑 Ainda não tem dona. O primeiro !setdono precisa ser no privado com o bot, não no grupo.');
+          await responder('👑 Ainda não tem dono. O primeiro !setdono precisa ser no privado com o bot, não no grupo.');
           return;
         }
         if (CONFIG.dono && !souDono) {
-          await responder('👑 Só a dona do bot pode mudar a dona. Veja quem é com !dono');
+          await responder('👑 Só o dono do bot pode mudar o dono. Veja quem é com !dono');
           return;
         }
         const alvo = extrairAlvo(msg, partes);
@@ -2955,14 +2955,14 @@ async function iniciar() {
         }
         CONFIG.dono = alvo;
         salvarConfig();
-        await responder(`👑 A dona do bot agora é @${alvo.split('@')[0]}!`, { mentions: [alvo] });
+        await responder(`👑 O dono do bot agora é @${alvo.split('@')[0]}!`, { mentions: [alvo] });
         return;
       }
 
-      // !addsubdono — adiciona uma subdona (só a dona).
-      if (comando === 'addsubdono' || comando === 'addsubdona') {
+      // !addsubdono — adiciona uma subdona (só o dono).
+      if (comando === 'addsubdono') {
         if (!souDono) {
-          await responder('👑 Só a dona do bot pode adicionar subdona.');
+          await responder('👑 Só o dono do bot pode adicionar subdona.');
           return;
         }
         const alvo = extrairAlvo(msg, partes);
@@ -2971,7 +2971,7 @@ async function iniciar() {
           return;
         }
         if (alvo === CONFIG.dono) {
-          await responder('👑 Essa pessoa já é a dona do bot!');
+          await responder('👑 Essa pessoa já é o dono do bot!');
           return;
         }
         if (!CONFIG.subdonos.includes(alvo)) {
@@ -2982,10 +2982,10 @@ async function iniciar() {
         return;
       }
 
-      // !delsubdono — remove uma subdona (só a dona).
-      if (comando === 'delsubdono' || comando === 'delsubdona') {
+      // !delsubdono — remove uma subdona (só o dono).
+      if (comando === 'delsubdono') {
         if (!souDono) {
-          await responder('👑 Só a dona do bot pode remover subdona.');
+          await responder('👑 Só o dono do bot pode remover subdona.');
           return;
         }
         const alvo = extrairAlvo(msg, partes);
@@ -3000,18 +3000,18 @@ async function iniciar() {
       }
 
       // !subdonos — lista as subdonas do bot.
-      if (comando === 'subdonos' || comando === 'subdonas') {
+      if (comando === 'subdonos') {
         const lista = CONFIG.subdonos.length
           ? CONFIG.subdonos.map((s, i) => `${i + 1}. @${s.split('@')[0]}`).join('\n')
-          : 'Nenhuma subdona ainda. A dona adiciona com !addsubdono @pessoa';
+          : 'Nenhuma subdona ainda. O dono adiciona com !addsubdono @pessoa';
         await responder(`🤝 *Subdonas do Sants Bot:*\n\n${lista}`, { mentions: CONFIG.subdonos });
         return;
       }
 
-      // !setprefix — muda o prefixo do bot (dona e subdonas).
+      // !setprefix — muda o prefixo do bot (dono e subdonas).
       if (comando === 'setprefix') {
         if (!souDonoOuSub) {
-          await responder('👑 Só a dona (ou subdona) pode mudar o prefixo do bot.');
+          await responder('👑 Só o dono (ou subdona) pode mudar o prefixo do bot.');
           return;
         }
         const novo = (args[0] || '').trim();
@@ -3027,10 +3027,10 @@ async function iniciar() {
       }
 
       // !bc / !transmitir — transmite uma mensagem para todos os grupos
-      // do bot (dona e subdonas).
+      // do bot (dono e subdonas).
       if (comando === 'bc' || comando === 'transmitir') {
         if (!souDonoOuSub) {
-          await responder('👑 Só a dona (ou subdona) pode transmitir mensagem.');
+          await responder('👑 Só o dono (ou subdona) pode transmitir mensagem.');
           return;
         }
         const textoBc = args.join(' ').trim();
@@ -3049,7 +3049,7 @@ async function iniciar() {
         let enviadas = 0;
         for (const gid of ids) {
           try {
-            await sock.sendMessage(gid, { text: `📢 *Mensagem da dona do Sants Bot:*\n\n${textoBc}` });
+            await sock.sendMessage(gid, { text: `📢 *Mensagem do dono do Sants Bot:*\n\n${textoBc}` });
             enviadas++;
           } catch {}
         }
@@ -3057,11 +3057,11 @@ async function iniciar() {
         return;
       }
 
-      // !reiniciar / !restart — reinicia o bot (dona e subdonas).
+      // !reiniciar / !restart — reinicia o bot (dono e subdonas).
       // O processo sai; no Termux, rode npm start de novo para ligar.
       if (comando === 'reiniciar' || comando === 'restart') {
         if (!souDonoOuSub) {
-          await responder('👑 Só a dona (ou subdona) pode reiniciar o bot.');
+          await responder('👑 Só o dono (ou subdona) pode reiniciar o bot.');
           return;
         }
         await responder('🔄 Reiniciando o Sants Bot... Rode npm start de novo no Termux para ligar.');
