@@ -748,13 +748,15 @@ async function converterVideoParaSticker(buffer) {
 
 // GIFs de anime para as ações (!beijo, !tapa...): categoria da API
 // gratuita nekos.best (sem chave) para cada ação que tem equivalente.
-// Ações sem GIF na API (tomate, aplaudir, matar, foda, rasteira,
-// puxarorelha, ovo) continuam só com texto.
+// Só o !foda fica sem GIF (não existe GIF apropriado nas APIs de
+// anime sem +18 — e GIF +18 em grupo não é uma boa ideia).
 const GIF_ACAO = {
   tapa: 'slap', carinho: 'pat', cafune: 'pat', chutar: 'kick',
   acenar: 'wave', dancar: 'dance', morder: 'bite', atirar: 'shoot',
   beliscar: 'poke', abracar: 'hug', beijo: 'kiss', soco: 'punch',
   piscada: 'wink', cutucar: 'poke', comer: 'feed', voadora: 'kick',
+  tomate: 'yeet', aplaudir: 'clap', matar: 'shoot', rasteira: 'kick',
+  puxarorelha: 'bonk', ovo: 'yeet',
 };
 
 // Cache de GIFs convertidos: 3 por categoria, em disco (gifs-cache/).
