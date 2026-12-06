@@ -195,6 +195,9 @@ export function textoMenuDono(dono, prefixo = '!') {
       '┃',
       '┃ ⌁ !setfigban',
       '┃   ↳ Troca a figurinha de banir (dono e subdonos)',
+      '┃',
+      '┃ ⌁ !delfigban',
+      '┃   ↳ Remove a fig personalizada e volta a original',
     ]),
     ...secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒', [
       '┃ ⌁ !mododono on/off',

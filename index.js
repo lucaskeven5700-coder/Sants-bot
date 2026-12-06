@@ -1798,6 +1798,27 @@ async function iniciar() {
         return;
       }
 
+      // !delfigban — remove a figurinha de banir personalizada e volta
+      // para a fig BANIDO! original (só dono/subdono).
+      if (comando === 'delfigban') {
+        if (!souDonoOuSub) {
+          await responder('🛡️ Só o dono (ou subdono) pode remover a figurinha de banir.');
+          return;
+        }
+        if (!CONFIG.figBanHash) {
+          await responder('🖼️ Não tem figurinha personalizada — já está usando a fig BANIDO! original.');
+          return;
+        }
+        CONFIG.figBanHash = null;
+        hashFigBanCache = null;
+        if (salvarConfig()) {
+          await responder('✅ Figurinha de banir removida! Voltou a fig BANIDO! original.');
+        } else {
+          await responder('⚠️ Não consegui salvar. Tenta de novo.');
+        }
+        return;
+      }
+
       // ---- Proteções do grupo (liga/desliga, só admins) ----
       if (comando === 'antilink') {
         if (!(await exigeAdminGrupo())) return;
