@@ -1850,8 +1850,6 @@ async function iniciar() {
     if (msg.key.remoteJid === 'status@broadcast') return;
 
     const chatId = msg.key.remoteJid; // conversa (grupo ou privado)
-    // Grupo banido (!bangp): o bot ignora tudo o que vem de lá, em silêncio.
-    if (chatId.endsWith('@g.us') && (CONFIG.gruposBanidos || []).includes(chatId)) return;
     const remetente = msg.key.participant || chatId; // quem enviou
     // Baileys 7: o remetente pode vir como LID (@lid) e o número de
     // telefone fica no campo alternativo (participantAlt / remoteJidAlt).
@@ -1861,6 +1859,10 @@ async function iniciar() {
     const souDono = ehDono(remetente) || (remetenteAlt ? ehDono(remetenteAlt) : false);
     const souDonoOuSub =
       souDono || ehSubdono(remetente) || (remetenteAlt ? ehSubdono(remetenteAlt) : false);
+    // Grupo banido (!bangp): as pessoas do grupo ficam banidas de usar
+    // o bot — só o dono continua usando (inclusive !unbangp de dentro
+    // do próprio grupo para desbanir).
+    if (chatId.endsWith('@g.us') && (CONFIG.gruposBanidos || []).includes(chatId) && !souDono) return;
     // Aprende o LID do dono/subdona: quando ele manda mensagem, o
     // remetente vem como LID e o número no campo alternativo. Guardar
     // o LID permite reconhecer o dono quando ele entra/sai de um grupo
@@ -4783,13 +4785,13 @@ async function iniciar() {
           CONFIG.gruposBanidos.push(gid);
           salvarConfig();
         }
-        await responder(`🚫 Grupo banido de usar o bot: ${gid}`);
+        await responder('🚫 Pronto! As pessoas deste grupo estão banidas de usar o bot. Só o dono continua usando. Para desbanir: !unbangp');
         return;
       }
 
-      // !desbangp [id] — desbane um grupo (só o dono).
-      // Precisa do id (rode no privado com o bot): um grupo banido não
-      // consegue mandar o comando de dentro dele, porque o bot ignora tudo.
+      // !unbangp [id] — desbane as pessoas do grupo (só o dono).
+      // Sem id, desbane o grupo onde o comando foi enviado — funciona
+      // de dentro do próprio grupo, porque o dono nunca é bloqueado.
       if (comando === 'desbangp' || comando === 'unbangp') {
         if (!souDono) {
           await responder('👑 Só o dono pode desbanir um grupo.');
@@ -4801,7 +4803,7 @@ async function iniciar() {
         else if (/^\d+$/.test(arg)) gid = `${arg}@g.us`;
         else if (ehGrupo(chatId)) gid = chatId;
         if (!gid) {
-          await responder('✅ Use: !desbangp <id do grupo> (rode no privado com o bot). Veja os ids com !listabangp.');
+          await responder('✅ Use: !unbangp (neste grupo) ou !unbangp <id do grupo>.');
           return;
         }
         const antes = (CONFIG.gruposBanidos || []).length;
@@ -4811,7 +4813,7 @@ async function iniciar() {
           return;
         }
         salvarConfig();
-        await responder(`✅ Grupo desbanido: ${gid}. O bot volta a funcionar lá.`);
+        await responder('✅ Grupo desbanido! Todo mundo pode usar o bot de novo.');
         return;
       }
 
@@ -4826,7 +4828,7 @@ async function iniciar() {
           await responder('✅ Nenhum grupo banido.');
           return;
         }
-        await responder(`🚫 *Grupos banidos (${lista.length}):*\n${lista.map((id) => `• ${id}`).join('\n')}\n\nPara desbanir: !desbangp <id>`);
+        await responder(`🚫 *Grupos banidos (${lista.length}):*\n${lista.map((id) => `• ${id}`).join('\n')}\n\nPara desbanir: !unbangp <id>`);
         return;
       }
 
