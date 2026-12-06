@@ -273,3 +273,76 @@ export async function responderComIA({
   }
   throw ultimoErro || new Error('IA não respondeu');
 }
+
+/**
+ * Transcreve um áudio (voz do WhatsApp) com o provedor configurado:
+ * Gemini ouve o áudio direto; Groq usa o Whisper. Devolve o texto falado.
+ */
+export async function transcreverAudioIA(buffer, mimetype = 'audio/ogg', {
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  const provedores = provedoresIA(env);
+  if (!provedores.length) {
+    const erro = new Error('IA não configurada');
+    erro.codigo = 'IA_SEM_CHAVE';
+    throw erro;
+  }
+  const mime = String(mimetype || 'audio/ogg').split(';')[0].trim() || 'audio/ogg';
+  let ultimoErro = null;
+  for (const provedor of provedores) {
+    try {
+      if (provedor === 'gemini') {
+        const modelos = env.GEMINI_MODEL ? [String(env.GEMINI_MODEL).trim()] : MODELOS_GEMINI_PADRAO;
+        for (const modelo of modelos) {
+          const resposta = await fetchImpl(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`,
+            {
+              method: 'POST',
+              signal: AbortSignal.timeout(60000),
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chaveGemini(env) },
+              body: JSON.stringify({
+                contents: [{
+                  role: 'user',
+                  parts: [
+                    { text: 'Transcreva este áudio em português, exatamente o que foi falado. Responda só com a transcrição, sem comentários.' },
+                    { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
+                  ],
+                }],
+                generationConfig: { temperature: 0, maxOutputTokens: 800 },
+              }),
+            },
+          );
+          if (!resposta.ok) {
+            ultimoErro = await erroDoProvedor('Gemini', resposta);
+            if (resposta.status === 404 && modelo !== modelos[modelos.length - 1]) continue;
+            throw ultimoErro;
+          }
+          const dados = await resposta.json();
+          const texto = (dados?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || '').join('').trim();
+          if (texto) return texto;
+          ultimoErro = new Error('Gemini não transcreveu o áudio');
+        }
+      } else {
+        const form = new FormData();
+        form.append('file', new Blob([buffer], { type: mime }), 'audio.ogg');
+        form.append('model', 'whisper-large-v3-turbo');
+        form.append('language', 'pt');
+        const resposta = await fetchImpl('https://api.groq.com/openai/v1/audio/transcriptions', {
+          method: 'POST',
+          signal: AbortSignal.timeout(60000),
+          headers: { Authorization: `Bearer ${chaveGroq(env)}` },
+          body: form,
+        });
+        if (!resposta.ok) throw await erroDoProvedor('Groq', resposta);
+        const dados = await resposta.json();
+        const texto = String(dados?.text || '').trim();
+        if (texto) return texto;
+        ultimoErro = new Error('Groq não transcreveu o áudio');
+      }
+    } catch (erro) {
+      ultimoErro = erro;
+    }
+  }
+  throw ultimoErro || new Error('Não consegui transcrever o áudio');
+}

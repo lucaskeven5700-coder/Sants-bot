@@ -441,6 +441,8 @@ export function textoMenuUtilidades(dono, prefixo = '!') {
     ...secaoMenu('𝐔𝐓𝐈𝐋𝐈𝐃𝐀𝐃𝐄𝐒', [
       '┃ ⌁ !tts <texto>',
       '┃   ↳ A Sants fala o texto em áudio',
+      '┃ ⌁ !ouvir',
+      '┃   ↳ Responda um áudio para transcrever',
       '┃ ⌁ !traduzir <idioma> <texto>',
       '┃   ↳ Traduz do português (ex.: en, es)',
       '┃ ⌁ !clima <cidade>',

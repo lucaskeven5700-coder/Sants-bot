@@ -88,6 +88,7 @@ import {
   iaConfigurada,
   nomeProvedorIA,
   responderComIA,
+  transcreverAudioIA,
 } from './ia.js';
 import {
   adicionarDiasAluguel,
@@ -2074,6 +2075,42 @@ async function iniciar() {
       return;
     }
 
+    // Áudio de voz: ela ouve, transcreve e responde como Sants.
+    // No privado sempre; no grupo, só respondendo/marcando ela (para
+    // não ouvir a conversa inteira do grupo) e com a IA ligada.
+    if (!interpretado && msg.message?.audioMessage) {
+      const ctxAudio = msg.message.audioMessage.contextInfo || {};
+      const idsBotAudio = [sock.user?.id, sock.user?.lid].filter(Boolean);
+      const chamouBotAudio = !ehGrupoMsg
+        || (ctxAudio.mentionedJid || []).some((jid) => idsBotAudio.some((id) => mesmoJid(jid, id)))
+        || (ctxAudio.participant && idsBotAudio.some((id) => mesmoJid(ctxAudio.participant, id)));
+      const iaLigadaAudio = !ehGrupoMsg || configGrupo(chatId).ia !== false;
+      const respeitaModoDonoAudio = !(ehGrupoMsg && configGrupo(chatId).soDono && !souDono);
+      if (chamouBotAudio && iaLigadaAudio && respeitaModoDonoAudio && iaConfigurada()) {
+        try {
+          const segundosAudio = msg.message.audioMessage.seconds || 0;
+          if (segundosAudio > 300) {
+            await sock.sendMessage(chatId, { text: '🎧 Esse áudio é longo demais pra mim ouvir (máx. 5 minutos).' }, { quoted: msg });
+            return;
+          }
+          const bufferAudio = await downloadMediaMessage(msg, 'buffer', {});
+          const transcricao = await transcreverAudioIA(bufferAudio, msg.message.audioMessage.mimetype || 'audio/ogg');
+          await conversarComIA({
+            sock, msg, chatId, remetente,
+            textoUsuario: `[A pessoa mandou um áudio dizendo: ${transcricao.slice(0, 1200)}]`,
+            nome: String(msg.pushName || '').trim().slice(0, 40),
+            papel: souDono ? 'dono' : souDonoOuSub ? 'subdona' : 'membro',
+            ehGrupoMsg,
+          });
+        } catch (erro) {
+          console.error('Erro ao ouvir áudio:', erro?.message || erro);
+          await sock.sendMessage(chatId, { text: '🎧 Não consegui ouvir esse áudio agora. Tenta de novo?' }, { quoted: msg }).catch(() => {});
+        }
+        return;
+      }
+      if (ehGrupoMsg) return;
+    }
+
     // Auto-respostas do grupo (!autoresposta): gatilho no texto.
     if (!interpretado && texto && ehGrupoMsg) {
       const respostas = configGrupo(chatId).autorespostas || {};
@@ -2602,7 +2639,7 @@ async function iniciar() {
         'verdade','desafio','velha','jogada','forca','chute','confess',
         'namorar','aceitarnamoro','recusarnamoro','relacionamento','casar',
         'aceitarcasamento','divorcio','terminar','presentear',
-        'tts','traduzir','clima','qr','ocr','calculadora','calc','letra','futebol',
+        'tts','ouvir','transcrever','traduzir','clima','qr','ocr','calculadora','calc','letra','futebol',
         'anime','serie','buscar','print','logo','toimg','mp3','efeitoimagem',
         'efeitoaudio','meme','comprimir',
       ];
@@ -3006,6 +3043,20 @@ async function iniciar() {
         }
 
         // ----- Utilidades -----
+        if (comando === 'ouvir' || comando === 'transcrever') {
+          const midia = await baixarMidiaCitada(['audio']);
+          if (!midia) {
+            await responder('🎧 Responda um áudio com !ouvir para eu transcrever.');
+            return;
+          }
+          try {
+            const transcricao = await transcreverAudioIA(midia.buffer, 'audio/ogg');
+            await responder(`🎧 *Transcrição:*\n\n${transcricao.slice(0, 2500)}`);
+          } catch {
+            await responder('🎧 Não consegui transcrever esse áudio agora.');
+          }
+          return;
+        }
         if (comando === 'tts') {
           const textoTts = args.join(' ').trim().slice(0, 200);
           if (!textoTts) {
