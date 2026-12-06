@@ -182,6 +182,8 @@ const jogosForca = new Map();
 const confessGrupos = new Map();
 const historicoSpam = new Map();
 const cacheMensagens = new Map();
+// Últimas chaves de mensagem por grupo, para o !limpar apagar em massa.
+const chavesRecentesGrupo = new Map();
 const ultimoXpPorUsuario = new Map();
 const timersLembretes = new Map();
 function agendarLembretes(sock) {
@@ -1844,6 +1846,14 @@ async function iniciar() {
         .filter((m) => m?.message && !m.key.fromMe && m.key.remoteJid)
         .map((m) => m.key);
       if (chaves.length) sock.readMessages(chaves).catch(() => {});
+    }
+    for (const m of messages || []) {
+      if (m?.key?.remoteJid?.endsWith('@g.us') && m.key.id) {
+        const lista = chavesRecentesGrupo.get(m.key.remoteJid) || [];
+        lista.push(m.key);
+        while (lista.length > 200) lista.shift();
+        chavesRecentesGrupo.set(m.key.remoteJid, lista);
+      }
     }
     const msg = messages[0];
     if (!msg.message || msg.key.fromMe) return;
@@ -4780,6 +4790,38 @@ async function iniciar() {
         } else {
           await responder(`👑 Modo só dono: ${g.soDono ? 'ativado' : 'desativado'}.\nUse: !mododono on/off`);
         }
+        return;
+      }
+
+      // !limpar [quantidade] — apaga as últimas mensagens do grupo
+      // (padrão 50, máx. 100). Só admins/dono; a bot precisa ser
+      // admin do grupo para apagar mensagem dos outros.
+      if (comando === 'limpar' || comando === 'limpargp') {
+        if (!ehGrupo(chatId)) {
+          await responder('🧹 O !limpar só funciona em grupo.');
+          return;
+        }
+        const participantesLimpar = await participantesDoGrupo(sock, chatId).catch(() => []);
+        if (!ehAdminOuDono(participantesLimpar)) {
+          await responder('🧹 Só admins (ou o dono/subdona) podem limpar o grupo.');
+          return;
+        }
+        const quantidade = Math.min(100, Math.max(1, Number(args[0]) || 50));
+        const chaves = (chavesRecentesGrupo.get(chatId) || []).slice(-quantidade);
+        if (!chaves.length) {
+          await responder('🧹 Ainda não tenho mensagens recentes guardadas deste grupo para apagar.');
+          return;
+        }
+        let apagadas = 0;
+        for (const chave of chaves) {
+          try {
+            await sock.sendMessage(chatId, { delete: chave });
+            apagadas++;
+          } catch {}
+          await new Promise((r) => setTimeout(r, 120));
+        }
+        chavesRecentesGrupo.set(chatId, []);
+        await responder(`🧹 Grupo limpo! Apaguei ${apagadas} mensagem(ns).`);
         return;
       }
 
