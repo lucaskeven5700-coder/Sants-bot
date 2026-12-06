@@ -126,7 +126,7 @@ function carregarConfig() {
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
   // aluguelObrigatorio: quando ligado, grupo só funciona com aluguel ativo.
-  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [], pvSoDono: false, autoVisualizar: false, nomeSubdona: '' };
+  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [], aluguelObrigatorio: false, lembretes: [], pvSoDono: false, autoVisualizar: false, nomeSubdona: '', botDesligado: false };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -149,6 +149,7 @@ function carregarConfig() {
         pvSoDono: salvo.pvSoDono === true,
         autoVisualizar: salvo.autoVisualizar === true,
         nomeSubdona: typeof salvo.nomeSubdona === 'string' ? salvo.nomeSubdona : '',
+        botDesligado: salvo.botDesligado === true,
       };
     }
   } catch {}
@@ -1899,6 +1900,13 @@ async function iniciar() {
     // Com prefixo (!) ou sem prefixo (D, S, take, ban...).
     // Texto normal de conversa devolve null e o bot ignora em silêncio.
     const interpretado = interpretarComando(texto);
+
+    // Bot desligado (!desligar): ela ignora tudo em silêncio, menos o
+    // dono/subdona mandando !ligar (ou !desligar/!statusbot).
+    if (CONFIG.botDesligado
+      && !(souDonoOuSub && ['ligar', 'desligar', 'statusbot'].includes(interpretado?.comando))) {
+      return;
+    }
 
     // Aluguel manual: com o modo ligado, grupo sem aluguel ativo não usa
     // comandos, IA nem proteções. Dono/subdona sempre passam, para poder
@@ -4609,6 +4617,25 @@ async function iniciar() {
         } catch {
           await responder('⚠️ Não consegui gerar o backup.');
         }
+        return;
+      }
+
+      // !desligar / !ligar — ela para de responder tudo (menos o
+      // !ligar do dono/subdona) até ser ligada de novo.
+      if (comando === 'desligar' || comando === 'ligar' || comando === 'statusbot') {
+        if (!souDonoOuSub) {
+          await responder('🔌 Só o dono ou a subdona podem ligar e desligar a Sants.');
+          return;
+        }
+        if (comando === 'statusbot') {
+          await responder(CONFIG.botDesligado ? '😴 A Sants está desligada. Use !ligar.' : '👻 A Sants está ligada e trabalhando!');
+          return;
+        }
+        CONFIG.botDesligado = comando === 'desligar';
+        salvarConfig();
+        await responder(CONFIG.botDesligado
+          ? '😴 Sants desligada. Vou ignorar tudo até você mandar !ligar.'
+          : '👻 Sants ligada de novo! Voltei, mestre.');
         return;
       }
 

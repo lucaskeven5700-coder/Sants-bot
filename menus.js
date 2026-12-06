@@ -269,6 +269,9 @@ export function textoMenuDono(dono, prefixo = '!') {
       '┃   ↳ Menu completo do aluguel por dias',
     ]),
     ...secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒', [
+      '┃ ⌁ !desligar / !ligar',
+      '┃   ↳ Ela para de responder tudo até ligar',
+      '┃',
       '┃ ⌁ !visualizar on/off',
       '┃   ↳ Marca mensagens e status como vistos',
       '┃',
