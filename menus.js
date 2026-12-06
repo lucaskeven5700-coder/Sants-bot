@@ -252,9 +252,12 @@ export function textoMenuDono(dono, prefixo = '!') {
 // ---------------------------------------------------------------------------
 // Menu de aluguel — a Sants alugada por dias para outros grupos.
 // ---------------------------------------------------------------------------
-export function textoMenuAluguel(dono, prefixo = '!') {
+export function textoMenuAluguel(dono, prefixo = '!', listaAlugueis = null) {
   return comPrefixo([
     ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐀𝐋𝐔𝐆𝐔𝐄𝐋', dono),
+    ...(listaAlugueis
+      ? secaoMenu('𝐆𝐑𝐔𝐏𝐎𝐒 𝐀𝐋𝐔𝐆𝐀𝐃𝐎𝐒', listaAlugueis.split('\n').map((linha) => `┃ ${linha}`))
+      : []),
     ...secaoMenu('𝐂𝐎𝐌𝐎 𝐅𝐔𝐍𝐂𝐈𝐎𝐍𝐀', [
       '┃ 👻 A Sants funciona no grupo',
       '┃ enquanto o aluguel estiver ativo.',

@@ -170,7 +170,7 @@ Atenção à privacidade: as mensagens que chamam a IA são enviadas ao provedor
 | `!aluguel` | Mostra status, tempo restante e vencimento do aluguel do grupo |
 | `!cancelaraluguel` | Cancela o aluguel do grupo (só o dono) |
 | `!grupolivre` | Deixa o grupo vitalício, sem vencimento (só o dono) |
-| `!listaaluguel` | Lista grupos com aluguel/vitalícios (só o dono) |
+| `!listaaluguel` | Lista os grupos alugados com nome, tempo restante e vencimento (só o dono; a lista também aparece no `!menualuguel` do dono) |
 | `!bangp` | Bane o grupo de usar o bot (só o dono) |
 | `!desbangp <id do grupo>` | Desbane o grupo — rode no privado com o bot (só o dono) |
 | `!listabangp` | Lista os grupos banidos (só o dono) |

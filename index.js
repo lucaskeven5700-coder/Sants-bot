@@ -91,8 +91,10 @@ import {
   aluguelAtivo,
   formatarDataAluguel,
   formatarRestanteAluguel,
+  listarAlugueis,
   podeUsarGrupo,
   statusAluguel,
+  textoListaAlugueis,
   textoStatusAluguel,
 } from './aluguel.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1993,6 +1995,17 @@ async function iniciar() {
       }
       await responder(`${cfg[chave] ? '✅' : '❌'} ${rotulo}: ${cfg[chave] ? 'ativado' : 'desativado'}.\nUse: !${nomeCmd} on/off`);
     };
+    // Lista de grupos alugados com nome do grupo e tempo que falta.
+    const montarListaAlugueis = async () => {
+      const itens = await Promise.all(listarAlugueis(CONFIG.grupos).map(async (item) => {
+        let nome = item.gid;
+        try {
+          nome = (await sock.groupMetadata(item.gid))?.subject || item.gid;
+        } catch {}
+        return { ...item, nome };
+      }));
+      return textoListaAlugueis(itens, { obrigatorio: CONFIG.aluguelObrigatorio });
+    };
 
     try {
       // !menu e !ajuda — com a foto do poster Sants
@@ -2045,10 +2058,12 @@ async function iniciar() {
         return;
       }
 
-      // !menualuguel — menu do aluguel por dias.
+      // !menualuguel — menu do aluguel por dias. Para o dono, o menu já
+      // mostra a lista de grupos alugados e quanto tempo falta.
       if (comando === 'menualuguel') {
         const mencoesAluguel = CONFIG.dono ? [CONFIG.dono] : [];
-        await responder(textoMenuAluguel(CONFIG.dono, PREFIXO), { mentions: mencoesAluguel });
+        const listaAlugueis = souDono ? await montarListaAlugueis() : null;
+        await responder(textoMenuAluguel(CONFIG.dono, PREFIXO, listaAlugueis), { mentions: mencoesAluguel });
         return;
       }
 
@@ -3363,17 +3378,7 @@ async function iniciar() {
           await responder('👑 Só o dono pode ver a lista de aluguéis.');
           return;
         }
-        const linhas = [];
-        for (const [gid, cfg] of Object.entries(CONFIG.grupos || {})) {
-          const status = statusAluguel(cfg?.aluguel);
-          if (status.estado === 'sem') continue;
-          if (status.estado === 'vitalicio') linhas.push(`👑 ${gid} — vitalício`);
-          else if (status.estado === 'ativo') linhas.push(`✅ ${gid} — faltam ${formatarRestanteAluguel(status.restanteMs)} (vence ${formatarDataAluguel(status.expiraEm)})`);
-          else linhas.push(`⏰ ${gid} — vencido em ${formatarDataAluguel(status.expiraEm)}`);
-        }
-        await responder(linhas.length
-          ? `👻 *Aluguéis (${linhas.length}):*\n${linhas.join('\n')}\n\nModo aluguel: ${CONFIG.aluguelObrigatorio ? 'ligado' : 'desligado'}`
-          : `👻 Nenhum grupo com aluguel ainda.\nModo aluguel: ${CONFIG.aluguelObrigatorio ? 'ligado' : 'desligado'}`);
+        await responder(await montarListaAlugueis());
         return;
       }
 

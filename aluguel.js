@@ -101,6 +101,35 @@ export function textoStatusAluguel(valor, { obrigatorio = false, prefixo = '!', 
   return `👻 Este grupo ainda não tem aluguel ativo.\nPara usar a Sants aqui, fale com o dono. Veja quem é com ${prefixo}dono.`;
 }
 
+/** Lista os grupos com aluguel, vencidos primeiro e vitalícios por último. */
+export function listarAlugueis(grupos, agora = Date.now()) {
+  const ordem = { vencido: 0, ativo: 1, vitalicio: 2 };
+  return Object.entries(grupos || {})
+    .map(([gid, cfg]) => ({ gid, ...statusAluguel(cfg?.aluguel, agora) }))
+    .filter((item) => item.estado !== 'sem')
+    .sort((a, b) =>
+      ordem[a.estado] - ordem[b.estado] ||
+      (a.expiraEm || Infinity) - (b.expiraEm || Infinity) ||
+      a.gid.localeCompare(b.gid));
+}
+
+/** Texto da lista de grupos alugados, com nome e tempo que falta. */
+export function textoListaAlugueis(itens, { obrigatorio = false } = {}) {
+  const modo = `Modo aluguel: ${obrigatorio ? 'ligado' : 'desligado'}`;
+  if (!itens?.length) return `👻 Nenhum grupo alugado ainda.\n${modo}`;
+  const linhas = itens.map((item, indice) => {
+    const nome = item.nome || item.gid;
+    if (item.estado === 'vitalicio') {
+      return `${indice + 1}. 👑 *${nome}*\n   ♾️ Vitalício, sem vencimento\n   🆔 ${item.gid}`;
+    }
+    if (item.estado === 'vencido') {
+      return `${indice + 1}. ⏰ *${nome}*\n   ❌ Vencido em ${formatarDataAluguel(item.expiraEm)}\n   🆔 ${item.gid}`;
+    }
+    return `${indice + 1}. ✅ *${nome}*\n   ⏳ Faltam ${formatarRestanteAluguel(item.restanteMs)} — vence ${formatarDataAluguel(item.expiraEm)}\n   🆔 ${item.gid}`;
+  });
+  return `👻 *Grupos alugados (${itens.length}):*\n\n${linhas.join('\n\n')}\n\n${modo}`;
+}
+
 /**
  * Quem pode usar o bot no grupo. Dono/subdona sempre podem, para conseguir
  * ativar o aluguel de dentro de um grupo vencido. Sem aluguel, só ficam
