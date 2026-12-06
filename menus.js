@@ -418,7 +418,7 @@ export function textoMenuBrincadeiras(dono, prefixo = '!') {
     ['𝐏𝐄𝐑𝐒𝐎𝐍𝐀𝐋𝐈𝐃𝐀𝐃𝐄', ['calmo', 'nervoso', 'simpatico', 'misterioso', 'corajoso', 'covarde', 'desumilde', 'humilde', 'macho', 'otimista', 'pessimista', 'confiante', 'inseguro', 'maduro', 'infantil', 'serio', 'independente', 'solitario', 'extrovertido', 'introvertido']],
     ['𝐄𝐒𝐓𝐈𝐋𝐎 𝐃𝐄 𝐕𝐈𝐃𝐀', ['trabalhador', 'preguicoso', 'dorminhoco', 'comilao', 'atleta', 'sedentario', 'saudavel', 'doente', 'economico', 'gastador', 'organizado', 'bagunceiro', 'responsavel', 'irresponsavel', 'programador', 'gamer']],
     ['𝐈𝐃𝐄𝐎𝐋𝐎𝐆𝐈𝐀', ['bolsonarista', 'petista', 'comunista', 'lulista', 'religioso', 'ateu', 'supersticioso', 'cetico']],
-    ['𝐂𝐎𝐌𝐏𝐎𝐑𝐓𝐀𝐌𝐄𝐍𝐓𝐎 𝐃𝐔𝐕𝐈𝐃𝐎𝐒𝐎', ['nazista', 'ladrao', 'safado', 'machista', 'homofobico', 'racista', 'pirocudo', 'pirokudo', 'vesgo', 'sortudo', 'azarado', 'traidor', 'bandido', 'cachorro', 'vagabundo', 'pilantra']],
+    ['𝐂𝐎𝐌𝐏𝐎𝐑𝐓𝐀𝐌𝐄𝐍𝐓𝐎 𝐃𝐔𝐕𝐈𝐃𝐎𝐒𝐎', ['nazista', 'ladrao', 'safado', 'puta', 'machista', 'homofobico', 'racista', 'pirocudo', 'pirokudo', 'vesgo', 'sortudo', 'azarado', 'traidor', 'bandido', 'cachorro', 'vagabundo', 'pilantra']],
   ];
   const partes = [
     ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐃𝐄 𝐁𝐑𝐈𝐍𝐂𝐀𝐃𝐄𝐈𝐑𝐀𝐒', dono),
@@ -537,7 +537,7 @@ export const MEDIDORES = {
   lulista: 'lulista', religioso: 'de fé', ateu: 'racionalista',
   supersticioso: 'de superstição', cetico: 'de ceticismo',
   // Comportamento duvidoso
-  nazista: 'de ideologia podre', ladrao: 'de ladrão', safado: 'de safadeza',
+  nazista: 'de ideologia podre', ladrao: 'de ladrão', safado: 'de safadeza', puta: 'de putaria',
   machista: 'de machismo', homofobico: 'homofóbico', racista: 'racista',
   pirocudo: 'de lenda', pirokudo: 'de lenda', vesgo: 'de visão panorâmica',
   sortudo: 'de sorte', azarado: 'de azar', traidor: 'de traição',
