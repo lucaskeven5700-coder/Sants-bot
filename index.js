@@ -63,6 +63,7 @@ import {
   textoSaidaDona,
   textoChegadaSubdona,
   textoSaidaSubdona,
+  textoBemVindo,
   textoDespedida,
   MEDIDORES,
   ACOES,
@@ -1382,9 +1383,8 @@ async function iniciar() {
         if (cfg.welcome) {
           const novos = participants.filter((p) => !cfg.blacklist.includes(p) && !protegidos.has(p));
           if (novos.length > 0) {
-            const nomes = novos.map((p) => `@${p.split('@')[0]}`).join(' ');
             await sock.sendMessage(id, {
-              text: `👋 Bem-vindo(a) ao grupo, ${nomes}! Leia as regras com !regras e divirta-se! 👻`,
+              text: textoBemVindo(novos, PREFIXO),
               mentions: novos,
             });
           }

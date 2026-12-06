@@ -272,9 +272,31 @@ export function textoSaidaSubdona(jid) {
   return `🤝 A subdona @${String(jid).split('@')[0]} saiu do grupo... até mais! 👻`;
 }
 
-// Despedida comum (!despedida): quando um membro qualquer sai do grupo.
+// Boas-vindas temática da Sants (!welcome): quadro no estilo dos menus.
+export function textoBemVindo(jids, prefixo = '!') {
+  const lista = Array.isArray(jids) ? jids : [jids];
+  const nomes = lista.map((j) => `@${String(j).split('@')[0]}`).join(' ');
+  return [
+    '┏╾═╼❋╾═╼⟡╾═╼❋╾═╼┓',
+    '┃ 👻 𝐁𝐄𝐌-𝐕𝐈𝐍𝐃𝐎(𝐀) 𝐀𝐎 𝐆𝐑𝐔𝐏𝐎 👻',
+    '┃',
+    `┃ ✨ ${nomes} chegou!`,
+    '┃ 🌸 A Sants te dá as boas-vindas!',
+    `┃ 📜 Digite ${prefixo}menu para ver os comandos`,
+    '┗╾═╼❋╾═╼⟡╾═╼❋╾═╼┛',
+  ].join('\n');
+}
+
+// Despedida temática da Sants (!despedida): quadro no estilo dos menus.
 export function textoDespedida(jid) {
-  return `👋 @${String(jid).split('@')[0]} saiu do grupo... até mais! 👻`;
+  return [
+    '┏╾═╼❋╾═╼⟡╾═╼❋╾═╼┓',
+    '┃ 👻 𝐀𝐓É 𝐌𝐀𝐈𝐒! 👻',
+    '┃',
+    `┃ 💨 @${String(jid).split('@')[0]} saiu do grupo...`,
+    '┃ 🌙 A Sants deseja boa sorte por aí!',
+    '┗╾═╼❋╾═╼⟡╾═╼❋╾═╼┛',
+  ].join('\n');
 }
 
 // ---------------------------------------------------------------------------
