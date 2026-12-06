@@ -673,7 +673,10 @@ async function iniciar() {
   const sock = makeWASocket({
     ...(version ? { version } : {}),
     auth: state,
-    logger: pino({ level: 'silent' }), // silencia os logs do Baileys
+    // Antes era 'silent', mas no Baileys 7 os erros de descriptografia
+    // (Bad MAC) passam por aqui — com silent eles sumiam do log e o bot
+    // parecia não receber nada. 'error' mostra só os erros, sem poluir.
+    logger: pino({ level: 'error' }),
     printQRInTerminal: false, // o QR é impresso manualmente abaixo
   });
 
