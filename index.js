@@ -3428,6 +3428,61 @@ async function iniciar() {
               console.error('togif (sharp):', erroSharp?.message || erroSharp);
             }
             if (!video?.length) {
+              // Reserva sem sharp: extrai os quadros do WebP animado
+              // (chunks ANMF) na mão, decodifica cada um com ffmpeg e
+              // monta o MP4. O ffmpeg sozinho não lê WebP animado.
+              try {
+                const lerChunks = (inicio, fim) => {
+                  const lista = [];
+                  let o = inicio;
+                  while (o + 8 <= fim) {
+                    const id = midia.buffer.toString('ascii', o, o + 4);
+                    const tamanho = midia.buffer.readUInt32LE(o + 4);
+                    lista.push({ id, inicio: o + 8, fim: o + 8 + tamanho, bruto: midia.buffer.subarray(o, o + 8 + tamanho + (tamanho % 2)) });
+                    o += 8 + tamanho + (tamanho % 2);
+                  }
+                  return lista;
+                };
+                const quadros = lerChunks(12, midia.buffer.length)
+                  .filter((c) => c.id === 'ANMF')
+                  .slice(0, 100);
+                if (quadros.length > 1) {
+                  const pastaQuadros = path.join(__dirname, `.togif-${Date.now()}-${Math.floor(Math.random() * 1e6)}`);
+                  fs.mkdirSync(pastaQuadros, { recursive: true });
+                  try {
+                    const linhasConcat = [];
+                    for (let i = 0; i < quadros.length; i++) {
+                      const q = quadros[i];
+                      const duracaoMs = Math.max(20, midia.buffer.readUIntLE(q.inicio + 12, 3) || 100);
+                      const sub = lerChunks(q.inicio + 16, q.fim);
+                      const corpo = Buffer.concat([Buffer.from('WEBP'), ...sub.map((c) => c.bruto)]);
+                      const cabecalho = Buffer.alloc(8);
+                      cabecalho.write('RIFF');
+                      cabecalho.writeUInt32LE(corpo.length, 4);
+                      const png = await rodarFfmpegBuffer(Buffer.concat([cabecalho, corpo]), 'webp', 'png', ['-vframes', '1']);
+                      const nomePng = `q${String(i).padStart(3, '0')}.png`;
+                      fs.writeFileSync(path.join(pastaQuadros, nomePng), png);
+                      linhasConcat.push(`file '${nomePng}'`, `duration ${(duracaoMs / 1000).toFixed(3)}`);
+                    }
+                    linhasConcat.push(`file 'q${String(quadros.length - 1).padStart(3, '0')}.png'`);
+                    const listaConcat = path.join(pastaQuadros, 'lista.txt');
+                    fs.writeFileSync(listaConcat, linhasConcat.join('\n'));
+                    const saidaMp4 = path.join(pastaQuadros, 'saida.mp4');
+                    await execFileAsync('ffmpeg', [
+                      '-y', '-f', 'concat', '-safe', '0', '-i', listaConcat,
+                      '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=white,format=yuv420p',
+                      '-an', '-movflags', 'faststart', saidaMp4,
+                    ], { timeout: 120000 });
+                    video = fs.readFileSync(saidaMp4);
+                  } finally {
+                    try { fs.rmSync(pastaQuadros, { recursive: true, force: true }); } catch {}
+                  }
+                }
+              } catch (erroQuadros) {
+                console.error('togif (quadros):', erroQuadros?.message || erroQuadros);
+              }
+            }
+            if (!video?.length) {
               // Reserva: ffmpeg direto no WebP (figurinha parada ou
               // sharp indisponível no aparelho).
               video = await rodarFfmpegBuffer(midia.buffer, 'webp', 'mp4', [
