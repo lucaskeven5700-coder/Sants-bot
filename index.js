@@ -659,8 +659,15 @@ let AVISOU_MODO_CODIGO = false;
 
 async function iniciar() {
   const { state, saveCreds } = await useMultiFileAuthState(PASTA_AUTH);
+  // Tem sessão salva? No Baileys 7, `creds.registered` só vira true no
+  // pareamento por CÓDIGO — quem conectou por QR fica com registered:
+  // false para sempre, mesmo com a sessão válida. Por isso a sessão é
+  // detectada pela presença de `creds.me` (identidade do aparelho), que
+  // o QR preenche. Checar só `registered` fazia o bot pedir o painel
+  // toda vez, como se não tivesse login.
+  const TEM_SESSAO = !!(state.creds.me || state.creds.registered);
   // Painel RGB + menu 1 = QR, 2 = código (pula se já veio --codigo ou se já tem sessão)
-  await escolherModoConexao(state.creds.registered);
+  await escolherModoConexao(TEM_SESSAO);
   const version = await escolherVersaoWhatsApp();
 
   const sock = makeWASocket({
@@ -672,9 +679,9 @@ async function iniciar() {
 
   sock.ev.on('creds.update', saveCreds);
 
-  // Código de pareamento: só pede o código se ainda não estiver registrado.
+  // Código de pareamento: só pede o código se ainda não tiver sessão.
   // Se já tiver sessão salva na pasta auth/, conecta direto sem pedir nada.
-  if (USAR_CODIGO && !state.creds.registered) {
+  if (USAR_CODIGO && !TEM_SESSAO) {
     try {
       console.log(`\n📱 Pedindo código de pareamento para +${NUMERO_PAREAMENTO}...`);
       console.log('   Aguarde alguns segundos, o código de 8 dígitos vai aparecer abaixo.\n');
