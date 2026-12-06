@@ -3412,16 +3412,29 @@ async function iniciar() {
             // ffmpeg não decodifica WebP animado: o sharp extrai os
             // quadros para GIF e o ffmpeg converte o GIF para MP4
             // (formato de GIF do WhatsApp, com gifPlayback).
-            const { default: sharp } = await import('sharp');
-            const gif = await sharp(midia.buffer, { animated: true })
-              .resize(512, 512, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 1 } })
-              .gif()
-              .toBuffer();
-            const video = await rodarFfmpegBuffer(gif, 'gif', 'mp4', [
-              '-t', '10', '-an',
-              '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p',
-              '-movflags', 'faststart',
-            ]);
+            let video = null;
+            try {
+              const { default: sharp } = await import('sharp');
+              const gif = await sharp(midia.buffer, { animated: true })
+                .resize(512, 512, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 1 } })
+                .gif()
+                .toBuffer();
+              video = await rodarFfmpegBuffer(gif, 'gif', 'mp4', [
+                '-t', '10', '-an',
+                '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p',
+                '-movflags', 'faststart',
+              ]);
+            } catch (erroSharp) {
+              console.error('togif (sharp):', erroSharp?.message || erroSharp);
+            }
+            if (!video?.length) {
+              // Reserva: ffmpeg direto no WebP (figurinha parada ou
+              // sharp indisponível no aparelho).
+              video = await rodarFfmpegBuffer(midia.buffer, 'webp', 'mp4', [
+                '-vf', 'loop=loop=40:size=1:start=0,fps=20,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=white,format=yuv420p',
+                '-t', '2', '-an', '-movflags', 'faststart',
+              ]);
+            }
             if (!video.length) throw new Error('conversão vazia');
             let thumb = null;
             try {
@@ -3431,8 +3444,9 @@ async function iniciar() {
               video, gifPlayback: true, jpegThumbnail: thumb || undefined,
               caption: `🎞️ Figurinha virada GIF 👻\n${assinaturaSants()}`,
             }, { quoted: msg });
-          } catch {
-            await responder('⚠️ Não consegui transformar essa figurinha em GIF.');
+          } catch (erroTogif) {
+            console.error('togif:', erroTogif?.message || erroTogif);
+            await responder('⚠️ Não consegui transformar essa figurinha em GIF. Se ela for figurinha animada do WhatsApp (Lottie), esse formato não converte — tenta com uma figurinha comum.');
           }
           return;
         }
