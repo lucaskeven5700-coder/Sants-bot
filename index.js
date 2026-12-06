@@ -757,6 +757,42 @@ const GIF_ACAO = {
   piscada: 'wink', cutucar: 'poke', comer: 'feed', voadora: 'kick',
 };
 
+// Cache de GIFs convertidos: 3 por categoria, em disco (gifs-cache/).
+// A primeira vez de cada ação baixa e converte (lento); as próximas
+// usam o cache e saem na hora. O cache sobrevive a reinícios do bot.
+const PASTA_CACHE_GIF = path.join(__dirname, 'gifs-cache');
+const CACHE_GIF_POR_CATEGORIA = 3;
+
+/** Lê um GIF do cache (vídeo + miniatura) ou null. */
+function lerCacheGif(categoria) {
+  const slots = [0, 1, 2]
+    .map((n) => ({
+      video: path.join(PASTA_CACHE_GIF, `${categoria}-${n}.mp4`),
+      thumb: path.join(PASTA_CACHE_GIF, `${categoria}-${n}.jpg`),
+    }))
+    .filter((s) => {
+      try { return fs.statSync(s.video).size > 0; } catch { return false; }
+    });
+  if (!slots.length) return null;
+  const escolhido = slots[Math.floor(Math.random() * slots.length)];
+  try {
+    const video = fs.readFileSync(escolhido.video);
+    let thumb = null;
+    try { thumb = fs.readFileSync(escolhido.thumb); } catch {}
+    return { video, thumb };
+  } catch { return null; }
+}
+
+/** Guarda um GIF convertido no cache (gira os 3 slots da categoria). */
+function salvarCacheGif(categoria, video, thumb) {
+  try {
+    fs.mkdirSync(PASTA_CACHE_GIF, { recursive: true });
+    const slot = Math.floor(Math.random() * CACHE_GIF_POR_CATEGORIA);
+    fs.writeFileSync(path.join(PASTA_CACHE_GIF, `${categoria}-${slot}.mp4`), video);
+    if (thumb) fs.writeFileSync(path.join(PASTA_CACHE_GIF, `${categoria}-${slot}.jpg`), thumb);
+  } catch {}
+}
+
 /**
  * Busca um GIF de anime para uma ação e converte para MP4 (formato que
  * o WhatsApp usa para GIFs) com uma miniatura JPEG, para a prévia
@@ -767,6 +803,9 @@ const GIF_ACAO = {
 async function buscarGifAcao(comando) {
   const categoria = GIF_ACAO[comando];
   if (!categoria) return null;
+  // Cache: se já tem um GIF convertido dessa categoria, usa direto.
+  const emCache = lerCacheGif(categoria);
+  if (emCache) return emCache;
   const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   const tmpGif = path.join(__dirname, `.gif-acao-${sufixo}.gif`);
   const tmpMp4 = path.join(__dirname, `.gif-acao-${sufixo}.mp4`);
@@ -797,6 +836,7 @@ async function buscarGifAcao(comando) {
       await execFileAsync('ffmpeg', ['-y', '-i', tmpMp4, '-vframes', '1', '-q:v', '5', tmpThumb]);
       thumb = fs.readFileSync(tmpThumb);
     } catch {}
+    salvarCacheGif(categoria, video, thumb);
     return { video, thumb };
   } catch { return null; }
   finally {

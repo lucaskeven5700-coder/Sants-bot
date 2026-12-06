@@ -3,6 +3,7 @@ node_modules/
 config.json
 waifus.json
 stickers/
+gifs-cache/
 .sticker-*.jpg
 .sticker-*.webp
 .play-*.*
