@@ -973,10 +973,19 @@ function ehAdmin(participantes, userId) {
 async function converterParaSticker(buffer) {
   try {
     const { default: sharp } = await import('sharp');
-    return await sharp(buffer)
-      .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toBuffer();
+    // WhatsApp quer figurinha 512x512 e leve (até ~100 KB): quadro
+    // quadrado com fundo transparente e qualidade caindo até caber.
+    // Sem isso, foto detalhada vira figurinha cinza que não abre.
+    let menor = null;
+    for (const qualidade of [80, 60, 40, 25]) {
+      const webp = await sharp(buffer)
+        .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .webp({ quality: qualidade })
+        .toBuffer();
+      menor = webp;
+      if (webp.length <= 100 * 1024) return webp;
+    }
+    return menor;
   } catch {}
   try {
     const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
@@ -986,7 +995,7 @@ async function converterParaSticker(buffer) {
     try {
       await execFileAsync('ffmpeg', [
         '-y', '-i', tmpIn,
-        '-vf', 'scale=512:512:force_original_aspect_ratio=decrease',
+        '-vf', 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0', '-quality', '60',
         '-vframes', '1', tmpOut,
       ]);
       return fs.readFileSync(tmpOut);
@@ -1073,7 +1082,10 @@ function escreverExifFigurinha(buffer, packname, author) {
     if (!inserido && tag === 'VP8X') { partes.push(chunkExif); inserido = true; }
     offset = fim;
   }
-  if (!inserido) partes.splice(2, 0, chunkExif);
+  // WebP simples (só VP8/VP8L, sem VP8X) não aceita chunk EXIF:
+  // inserir corrompe o arquivo e a figurinha fica cinza no WhatsApp.
+  // Nesse caso devolve o original (sem nome, mas aparecendo).
+  if (!inserido) return buffer;
   const saida = Buffer.concat(partes);
   saida.writeUInt32LE(saida.length - 8, 4); // tamanho do RIFF
   return saida;
