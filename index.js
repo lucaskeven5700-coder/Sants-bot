@@ -1680,9 +1680,15 @@ async function iniciar() {
           const alvos = participants.map((p) => jidDoParticipante(p)).filter(Boolean);
           if (alvos.length) {
             await sock.groupParticipantsUpdate(id, alvos, action === 'promote' ? 'demote' : 'promote').catch(() => {});
+            // Quem rebaixa admin sem autorização perde o próprio admin.
+            if (action === 'demote') {
+              await sock.groupParticipantsUpdate(id, [author], 'demote').catch(() => {});
+            }
             await sock.sendMessage(id, {
-              text: `🛡️ *Anti-roubo:* @${String(author).split('@')[0]} tentou ${action === 'promote' ? 'promover' : 'rebaixar'} alguém e eu desfiz. Só o dono e a subdona mexem nos admins deste grupo.`,
-              mentions: [author],
+              text: action === 'demote'
+                ? `🛡️ *Anti-roubo:* @${String(author).split('@')[0]} tentou rebaixar um admin sem autorização. Devolvi o admin de quem foi rebaixado e tirei o admin de quem fez isso. Só o dono e a subdona mexem nos admins deste grupo.`
+                : `🛡️ *Anti-roubo:* @${String(author).split('@')[0]} tentou promover alguém sem autorização e eu desfiz. Só o dono e a subdona mexem nos admins deste grupo.`,
+              mentions: [author, ...alvos],
             }).catch(() => {});
           }
           return;
