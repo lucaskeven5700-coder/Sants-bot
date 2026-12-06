@@ -1141,16 +1141,16 @@ async function iniciar() {
           try {
             await sock.sendMessage(
               chatId,
-              { image: fotoMenu, caption: textoMenu(CONFIG.dono), mentions: mencoesMenu },
+              { image: fotoMenu, caption: textoMenu(CONFIG.dono, PREFIXO), mentions: mencoesMenu },
               { quoted: msg }
             );
           } catch (erroFoto) {
             // Se a foto falhar, o usuário ainda recebe o menu em texto.
             console.error('Falha ao enviar a foto do menu, enviando só o texto:', erroFoto.message);
-            await responder(textoMenu(CONFIG.dono), { mentions: mencoesMenu });
+            await responder(textoMenu(CONFIG.dono, PREFIXO), { mentions: mencoesMenu });
           }
         } else {
-          await responder(textoMenu(CONFIG.dono), { mentions: mencoesMenu });
+          await responder(textoMenu(CONFIG.dono, PREFIXO), { mentions: mencoesMenu });
         }
         return;
       }
@@ -1158,7 +1158,7 @@ async function iniciar() {
       // !menuadm — menu de administração do grupo.
       if (comando === 'menuadm' || comando === 'adm') {
         const mencoesAdm = CONFIG.dono ? [CONFIG.dono] : [];
-        await responder(textoMenuAdm(CONFIG.dono), { mentions: mencoesAdm });
+        await responder(textoMenuAdm(CONFIG.dono, PREFIXO), { mentions: mencoesAdm });
         return;
       }
 
@@ -1172,14 +1172,14 @@ async function iniciar() {
           return;
         }
         const mencoesBrinc = CONFIG.dono ? [CONFIG.dono] : [];
-        await responder(textoMenuBrincadeiras(CONFIG.dono), { mentions: mencoesBrinc });
+        await responder(textoMenuBrincadeiras(CONFIG.dono, PREFIXO), { mentions: mencoesBrinc });
         return;
       }
 
       // !menudono — menu do dono do bot.
       if (comando === 'menudono' || comando === 'dono2') {
         const mencoesDono = CONFIG.dono ? [CONFIG.dono] : [];
-        await responder(textoMenuDono(CONFIG.dono), { mentions: mencoesDono });
+        await responder(textoMenuDono(CONFIG.dono, PREFIXO), { mentions: mencoesDono });
         return;
       }
 
@@ -2372,7 +2372,7 @@ async function iniciar() {
         }
         const novo = (args[0] || '').trim();
         if (!novo || novo.length > 3) {
-          await responder('👑 Use: !setprefix <símbolo>\nExemplo: !setprefix .  (depois os comandos viram .menu, .ping...)');
+          await responder(`👑 Use: ${PREFIXO}setprefix <símbolo>\nExemplo: ${PREFIXO}setprefix .  (depois os comandos viram .menu, .ping...)`);
           return;
         }
         CONFIG.prefixo = novo;
@@ -2426,7 +2426,7 @@ async function iniciar() {
       }
 
       // Comando desconhecido com o prefixo — ajuda rápida.
-      await responder('❓ Comando desconhecido, mortal! Digite !menu para ver os comandos. 👻');
+      await responder(`❓ Comando desconhecido, mortal! Digite ${PREFIXO}menu para ver os comandos. 👻`);
     } catch (erro) {
       console.error('Erro ao processar comando:', erro);
       try {

@@ -25,6 +25,14 @@ function cabecalhoMenu(titulo, dono) {
   ];
 }
 
+// Troca o prefixo dos comandos no texto do menu (!menu → .menu).
+// Só troca o "!" que vem antes de uma letra ou "<" (nome de comando),
+// então "BANIDO!" e as piadas não são afetadas.
+function comPrefixo(texto, prefixo) {
+  if (!prefixo || prefixo === '!') return texto;
+  return texto.replace(/!(?=[a-zA-Zà-úÀ-Ú<])/g, prefixo);
+}
+
 function rodapeMenu() {
   return ['┣┄┅┄┅┄┅┄┅┄┅┄┄┫', '┗╾═╼❋╾═╼⟡╾═╼❋╾═╼┛'];
 }
@@ -36,8 +44,8 @@ function secaoMenu(titulo, linhas) {
 // ---------------------------------------------------------------------------
 // Menu principal — índice dos submenus + sistema.
 // ---------------------------------------------------------------------------
-export function textoMenu(dono) {
-  return [
+export function textoMenu(dono, prefixo = '!') {
+  return comPrefixo([
     ...cabecalhoMenu('𝐒𝐀𝐍𝐓𝐒 𝐁𝐎𝐓', dono),
     ...secaoMenu('𝐏𝐑𝐈𝐍𝐂𝐈𝐏𝐀𝐋', [
       '┃ ⌁ !menuadm',
@@ -63,14 +71,14 @@ export function textoMenu(dono) {
       '┃   ↳ Mostra este menu',
     ]),
     ...rodapeMenu(),
-  ].join('\n');
+  ].join('\n'), prefixo);
 }
 
 // ---------------------------------------------------------------------------
 // Menu de admin.
 // ---------------------------------------------------------------------------
-export function textoMenuAdm(dono) {
-  return [
+export function textoMenuAdm(dono, prefixo = '!') {
+  return comPrefixo([
     ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐀𝐃𝐌𝐈𝐍', dono),
     ...secaoMenu('𝐂𝐎𝐍𝐅𝐈𝐆𝐔𝐑𝐀ÇÕ𝐄𝐒 𝐆𝐄𝐑𝐀𝐈𝐒', [
       '┃ ⌁ !views on/off',
@@ -159,14 +167,14 @@ export function textoMenuAdm(dono) {
       '┃   ↳ Converte imagem enviada em figurinha sozinho',
     ]),
     ...rodapeMenu(),
-  ].join('\n');
+  ].join('\n'), prefixo);
 }
 
 // ---------------------------------------------------------------------------
 // Menu do dono.
 // ---------------------------------------------------------------------------
-export function textoMenuDono(dono) {
-  return [
+export function textoMenuDono(dono, prefixo = '!') {
+  return comPrefixo([
     ...cabecalhoMenu('𝐌𝐄𝐍𝐔 𝐃𝐎 𝐃𝐎𝐍𝐎', dono),
     ...secaoMenu('𝐃𝐎𝐍𝐎 𝐄 𝐒𝐔𝐁𝐃𝐎𝐍𝐎𝐒', [
       '┃ ⌁ !dono',
@@ -210,13 +218,13 @@ export function textoMenuDono(dono) {
       '┃   ↳ Reinicialização do bot (dono e subdonos)',
     ]),
     ...rodapeMenu(),
-  ].join('\n');
+  ].join('\n'), prefixo);
 }
 
 // ---------------------------------------------------------------------------
 // Menu de brincadeiras.
 // ---------------------------------------------------------------------------
-export function textoMenuBrincadeiras(dono) {
+export function textoMenuBrincadeiras(dono, prefixo = '!') {
   const medidoresPorCategoria = [
     ['𝐀𝐏𝐀𝐑Ê𝐍𝐂𝐈𝐀', ['gay', 'gostoso', 'feio', 'lindo', 'charmoso', 'playboy', 'forte', 'fraco', 'bombado', 'magrelo', 'fortao']],
     ['𝐈𝐍𝐓𝐄𝐋𝐈𝐆Ê𝐍𝐂𝐈𝐀', ['inteligente', 'burro', 'nerd', 'otaku', 'malandro', 'esperto', 'bobo', 'otario', 'psicopata', 'visionario', 'criativo', 'estudioso', 'pratico', 'realista', 'sonhador']],
@@ -288,7 +296,7 @@ export function textoMenuBrincadeiras(dono) {
     ]));
   }
   partes.push(...rodapeMenu());
-  return partes.join('\n');
+  return comPrefixo(partes.join('\n'), prefixo);
 }
 
 // ---------------------------------------------------------------------------
