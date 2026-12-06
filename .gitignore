@@ -11,3 +11,5 @@ gifs-cache/
 .download-*.*
 rpg.json
 .extra-*.*
+gifs-custom/
+.setgif-*.*

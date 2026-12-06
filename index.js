@@ -1111,6 +1111,7 @@ const GIF_ACAO = {
 // A primeira vez de cada ação baixa e converte (lento); as próximas
 // usam o cache e saem na hora. O cache sobrevive a reinícios do bot.
 const PASTA_CACHE_GIF = path.join(__dirname, 'gifs-cache');
+const PASTA_GIF_CUSTOM = path.join(__dirname, 'gifs-custom');
 const CACHE_GIF_POR_CATEGORIA = 3;
 
 /** Lê um GIF do cache (vídeo + miniatura) ou null. */
@@ -1151,6 +1152,15 @@ function salvarCacheGif(categoria, video, thumb) {
  * manda só o texto — a brincadeira nunca quebra por causa do GIF.
  */
 async function buscarGifAcao(comando) {
+  // GIF personalizado do dono (!setgif) tem prioridade sobre a API.
+  try {
+    const videoCustom = path.join(PASTA_GIF_CUSTOM, `${comando}.mp4`);
+    if (fs.statSync(videoCustom).size > 0) {
+      let thumbCustom = null;
+      try { thumbCustom = fs.readFileSync(path.join(PASTA_GIF_CUSTOM, `${comando}.jpg`)); } catch {}
+      return { video: fs.readFileSync(videoCustom), thumb: thumbCustom };
+    }
+  } catch {}
   const categoria = GIF_ACAO[comando];
   if (!categoria) return null;
   // Cache: se já tem um GIF convertido dessa categoria, usa direto.
@@ -3964,6 +3974,79 @@ async function iniciar() {
           await responder('✅ Figurinha de banir removida! Voltou a fig BANIDO! original.');
         } else {
           await responder('⚠️ Não consegui salvar. Tenta de novo.');
+        }
+        return;
+      }
+
+      // !setgif <ação> — troca o GIF de uma ação (responda um GIF/vídeo).
+      // Ex.: responda um vídeo com !setgif beijo. Só dono/subdona.
+      if (comando === 'setgif' || comando === 'delgif' || comando === 'listagifs') {
+        if (!souDonoOuSub) {
+          await responder('🎞️ Só o dono ou a subdona podem trocar os GIFs das ações.');
+          return;
+        }
+        if (comando === 'listagifs') {
+          let personalizados = [];
+          try {
+            personalizados = fs.readdirSync(PASTA_GIF_CUSTOM)
+              .filter((f) => f.endsWith('.mp4'))
+              .map((f) => f.replace(/\.mp4$/, ''));
+          } catch {}
+          await responder(personalizados.length
+            ? `🎞️ *GIFs personalizados:* ${personalizados.join(', ')}\nRemova com !delgif <ação>.`
+            : '🎞️ Nenhum GIF personalizado ainda. Responda um GIF/vídeo com !setgif <ação> (ex.: !setgif beijo).');
+          return;
+        }
+        const acaoGif = String(args[0] || '').toLowerCase()
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (!GIF_ACAO[acaoGif]) {
+          await responder(`🎞️ Ação não encontrada. Ações com GIF: ${Object.keys(GIF_ACAO).join(', ')}.`);
+          return;
+        }
+        if (comando === 'delgif') {
+          let removeu = false;
+          for (const ext of ['mp4', 'jpg']) {
+            try { fs.unlinkSync(path.join(PASTA_GIF_CUSTOM, `${acaoGif}.${ext}`)); removeu = true; } catch {}
+          }
+          await responder(removeu
+            ? `🎞️ GIF personalizado do !${acaoGif} removido. Voltou o GIF padrão.`
+            : `🎞️ O !${acaoGif} não tem GIF personalizado.`);
+          return;
+        }
+        const citadaGif = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+        const conteudoGif = citadaGif || msg.message;
+        const tipoGif = ['video', 'image', 'sticker', 'document'].find((t) => conteudoGif?.[`${t}Message`]);
+        if (!tipoGif) {
+          await responder(`🎞️ Responda um GIF ou vídeo curto com !setgif ${acaoGif} para ele virar o GIF do comando.`);
+          return;
+        }
+        try {
+          const mensagemGif = citadaGif ? { key: msg.key, message: citadaGif } : msg;
+          const bufferGif = await downloadMediaMessage(mensagemGif, 'buffer', {});
+          if (!bufferGif?.length || bufferGif.length > 16 * 1024 * 1024) {
+            await responder('🎞️ Esse arquivo é grande demais (máx. 16 MB).');
+            return;
+          }
+          fs.mkdirSync(PASTA_GIF_CUSTOM, { recursive: true });
+          const sufixoGif = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+          const tmpInGif = path.join(__dirname, `.setgif-${sufixoGif}.bin`);
+          const tmpOutGif = path.join(PASTA_GIF_CUSTOM, `${acaoGif}.mp4`);
+          const tmpThumbGif = path.join(PASTA_GIF_CUSTOM, `${acaoGif}.jpg`);
+          fs.writeFileSync(tmpInGif, bufferGif);
+          try {
+            await execFileAsync('ffmpeg', [
+              '-y', '-i', tmpInGif, '-t', '10',
+              '-movflags', 'faststart', '-pix_fmt', 'yuv420p',
+              '-vf', 'fps=20,scale=480:-2:flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2',
+              '-an', tmpOutGif,
+            ], { timeout: 60000 });
+            await execFileAsync('ffmpeg', ['-y', '-i', tmpOutGif, '-vframes', '1', '-q:v', '5', tmpThumbGif]).catch(() => {});
+          } finally {
+            try { fs.unlinkSync(tmpInGif); } catch {}
+          }
+          await responder(`🎞️ Pronto! Agora o !${acaoGif} usa o seu GIF. Para voltar ao padrão: !delgif ${acaoGif}.`);
+        } catch {
+          await responder('🎞️ Não consegui usar esse arquivo como GIF. Manda um GIF ou vídeo curto válido.');
         }
         return;
       }
