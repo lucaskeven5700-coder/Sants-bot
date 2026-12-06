@@ -189,6 +189,9 @@ export function textoMenuDono(dono, prefixo = '!') {
       '┃ ⌁ !setdono @pessoa',
       '┃   ↳ Muda o dono (só o dono)',
       '┃',
+      '┃ ⌁ !adddono / !deldono @pessoa',
+      '┃   ↳ Registra/remove outro número seu como dono (só o dono)',
+      '┃',
       '┃ ⌁ !addsubdono / !delsubdono @pessoa',
       '┃   ↳ Gerencia subdonas (só o dono)',
       '┃',
@@ -234,16 +237,20 @@ export function textoMenuDono(dono, prefixo = '!') {
 // Quadro do dono (!dono): mais bonito e imponente — o dono e as subdonas
 // em destaque, com o quadro no mesmo estilo dos menus.
 // ---------------------------------------------------------------------------
-export function textoDono(dono, subdonas) {
+export function textoDono(dono, subdonas, extras = []) {
   const donoTxt = dono ? `@${String(dono).split('@')[0]}` : 'ninguém ainda';
   const subsTxt = (subdonas || []).length
     ? subdonas.map((s) => `@${String(s).split('@')[0]}`).join(', ')
     : 'nenhuma';
+  const extrasTxt = (extras || []).length
+    ? extras.map((e) => `@${String(e).split('@')[0]}`).join(', ')
+    : null;
   return [
     '┏╾═╼❋╾═╼⟡╾═╼❋╾═╼┓',
     '┃ 👑 𝐃𝐎𝐍𝐎 𝐃𝐎 𝐒𝐀𝐍𝐓𝐒 𝐁𝐎𝐓 👑',
     '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
     `┃ 👑 Dono: ${donoTxt}`,
+    ...(extrasTxt ? [`┃ 📱 Outros números do dono: ${extrasTxt}`] : []),
     `┃ 🤝 Subdonas: ${subsTxt}`,
     '┣┄┄┅┄┅┄┅┄┅┄┅┄┄┫',
     '┃ ✨ A Sants pertence ao dono.',
@@ -260,7 +267,7 @@ export function textoDono(dono, subdonas) {
 // O bot reconhece o dono: ninguém bane o mestre.
 // ---------------------------------------------------------------------------
 export function textoChegadaDona(jid) {
-  return `👑 Meu mestre @${String(jid).split('@')[0]} chegou ao grupo! 👻\nA dona da Sants entrou — todo mundo respeita o mestre!`;
+  return `👑 Meu mestre @${String(jid).split('@')[0]} chegou ao grupo! 👻\nO dono da Sants entrou — todo mundo respeita o mestre!`;
 }
 export function textoSaidaDona(jid) {
   return `👑 Meu mestre @${String(jid).split('@')[0]} saiu do grupo... 😢\nA Sants vai sentir sua falta. Volte logo, mestre!`;

@@ -123,6 +123,8 @@ Medidores (`!gay`, `!feio`, `!lindo`, `!rico`... — mais de 100), ações com m
 | --- | --- |
 | `!dono` | Mostra o dono e as subdonas do bot |
 | `!setdono @pessoa` | Muda o dono do bot (só o dono atual) |
+| `!adddono @pessoa` | Registra outro número seu como dono (só o dono) — os dois valem como dono |
+| `!deldono @pessoa` | Remove um número extra de dono (só o dono; o principal só muda com `!setdono`) |
 | `!addsubdono @pessoa` | Adiciona uma subdona (só o dono) |
 | `!delsubdono @pessoa` | Remove uma subdona (só o dono) |
 | `!subdonos` | Lista as subdonas |
@@ -143,7 +145,7 @@ O dono, as subdonas e o prefixo ficam salvos no arquivo `config.json`, criado na
 DONO_BOT=5511999999999 npm start
 ```
 
-(trocando pelo seu número, só dígitos com DDI + DDD). Sem isso, a primeira pessoa a mandar `!setdono` no **privado** com o bot vira dona — por isso faça isso rápido assim que ligar o bot, e nunca no grupo.
+(trocando pelo seu número, só dígitos com DDI + DDD). Sem isso, a primeira pessoa a mandar `!setdono` no **privado** com o bot vira dono — por isso faça isso rápido assim que ligar o bot, e nunca no grupo.
 
 ### ⚡ Sem prefixo (só digitar, sem `!`)
 

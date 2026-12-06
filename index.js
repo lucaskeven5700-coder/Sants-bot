@@ -84,7 +84,7 @@ function carregarConfig() {
   // grupos: configurações por grupo (antis, mutes, blacklist,
   // advertências, placar do jokenpô, atividade, programação fechar/abrir).
   // gruposBanidos: grupos que não podem usar o bot (!bangp / !desbangp).
-  const padrao = { dono: null, donoLid: null, subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [] };
+  const padrao = { dono: null, donoLid: null, donoExtras: [], subdonos: [], subdonosLid: [], prefixo: '!', figBanHash: null, grupos: {}, gruposBanidos: [] };
   // DONO_BOT no ambiente (ex.: DONO_BOT=5511999999999 npm start) vale
   // como dono inicial quando ainda não tem config salva.
   const donoEnv = String(process.env.DONO_BOT || '').replace(/\D/g, '');
@@ -95,6 +95,7 @@ function carregarConfig() {
       return {
         dono: salvo.dono || padrao.dono,
         donoLid: typeof salvo.donoLid === 'string' ? salvo.donoLid : null,
+        donoExtras: Array.isArray(salvo.donoExtras) ? salvo.donoExtras : [],
         subdonos: Array.isArray(salvo.subdonos) ? salvo.subdonos : [],
         subdonosLid: Array.isArray(salvo.subdonosLid) ? salvo.subdonosLid : [],
         prefixo: typeof salvo.prefixo === 'string' && salvo.prefixo ? salvo.prefixo : '!',
@@ -189,7 +190,8 @@ function agendarTempoPg(sock) {
 }
 let PREFIXO = CONFIG.prefixo;
 function ehDono(userId) {
-  return !!CONFIG.dono && userId === CONFIG.dono;
+  // O dono pode ter mais de um número (!adddono) — todos valem como dono.
+  return !!CONFIG.dono && (userId === CONFIG.dono || (CONFIG.donoExtras || []).includes(userId));
 }
 function ehSubdono(userId) {
   return CONFIG.subdonos.includes(userId);
@@ -200,7 +202,7 @@ function ehDonoOuSub(userId) {
 
 // Resolve um JID (LID ou PN) para o número de telefone, quando o
 // Baileys conhecer o mapeamento. O alvo de um !kick pode vir como
-// LID, e a dona está salva como PN — sem isso a proteção falharia.
+// LID, e o dono está salvo como PN — sem isso a proteção falharia.
 async function pnDeJid(sock, jid) {
   if (!jid) return null;
   if (jid.endsWith('@s.whatsapp.net')) return jid;
@@ -1466,11 +1468,16 @@ async function iniciar() {
     // remetente vem como LID e o número no campo alternativo. Guardar
     // o LID permite reconhecer o dono quando ele entra/sai de um grupo
     // (o evento de entrar/sair só traz o LID, sem o número).
-    if (remetente.endsWith('@lid')) {
-      if (souDono && CONFIG.donoLid !== remetente) {
+    // O LID do número principal vai para donoLid; o LID de outro
+    // número do dono (!adddono) vai para donoExtras — nunca misturar.
+    if (remetente.endsWith('@lid') && remetenteAlt) {
+      if (souDono && remetenteAlt === CONFIG.dono && CONFIG.donoLid !== remetente) {
         CONFIG.donoLid = remetente;
         salvarConfig();
-      } else if (!souDono && remetenteAlt && ehSubdono(remetenteAlt) && !(CONFIG.subdonosLid || []).includes(remetente)) {
+      } else if (souDono && ehDono(remetenteAlt) && !(CONFIG.donoExtras || []).includes(remetente)) {
+        CONFIG.donoExtras.push(remetente);
+        salvarConfig();
+      } else if (!souDono && ehSubdono(remetenteAlt) && !(CONFIG.subdonosLid || []).includes(remetente)) {
         CONFIG.subdonosLid.push(remetente);
         salvarConfig();
       }
@@ -3002,14 +3009,59 @@ async function iniciar() {
       // !dono — quadro imponente com o dono e as subdonas do bot.
       if (comando === 'dono') {
         await responder(
-          textoDono(CONFIG.dono, CONFIG.subdonos),
-          { mentions: [CONFIG.dono, ...CONFIG.subdonos].filter(Boolean) },
+          textoDono(CONFIG.dono, CONFIG.subdonos, CONFIG.donoExtras),
+          { mentions: [CONFIG.dono, ...(CONFIG.donoExtras || []), ...CONFIG.subdonos].filter(Boolean) },
         );
         return;
       }
 
+      // !adddono — registra outro número seu como dono (só o dono).
+      // Serve para quem tem dois números: os dois valem como dono
+      // (saudação de mestre, proteção, comandos de dono).
+      if (comando === 'adddono') {
+        if (!souDono) {
+          await responder('👑 Só o dono do bot pode adicionar outro número de dono.');
+          return;
+        }
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('👑 Use: !adddono @pessoa  (ou !adddono <número com DDD>)');
+          return;
+        }
+        if (alvo === CONFIG.dono || (CONFIG.donoExtras || []).includes(alvo)) {
+          await responder('👑 Esse número já é dono do bot!');
+          return;
+        }
+        CONFIG.donoExtras.push(alvo);
+        salvarConfig();
+        await responder(`👑 @${alvo.split('@')[0]} agora também é dono do bot!`, { mentions: [alvo] });
+        return;
+      }
+
+      // !deldono — remove um número extra de dono (só o dono).
+      // Não remove o dono principal — para trocar ele, use !setdono.
+      if (comando === 'deldono') {
+        if (!souDono) {
+          await responder('👑 Só o dono do bot pode remover um número de dono.');
+          return;
+        }
+        const alvo = extrairAlvo(msg, partes);
+        if (!alvo) {
+          await responder('👑 Use: !deldono @pessoa  (ou !deldono <número com DDD>)');
+          return;
+        }
+        if (alvo === CONFIG.dono) {
+          await responder('👑 Esse é o dono principal — para trocar ele, use !setdono @pessoa');
+          return;
+        }
+        CONFIG.donoExtras = (CONFIG.donoExtras || []).filter((d) => d !== alvo);
+        salvarConfig();
+        await responder(`👑 @${alvo.split('@')[0]} não é mais dono do bot.`, { mentions: [alvo] });
+        return;
+      }
+
       // !setdono — muda o dono do bot (só o dono atual).
-      // Se ainda não tem dono, a primeira pessoa a usar vira dona —
+      // Se ainda não tem dono, a primeira pessoa a usar vira dono —
       // por isso o primeiro !setdono precisa ser no privado com o bot,
       // nunca no grupo, ou configure DONO_BOT no Termux.
       if (comando === 'setdono') {
