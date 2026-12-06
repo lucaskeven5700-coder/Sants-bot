@@ -729,13 +729,19 @@ const GIF_ACAO = {
 };
 
 /**
- * Busca um GIF de anime para uma ação; devolve o buffer ou null.
- * Se a API falhar (ou a ação não tiver GIF), o handler manda só o
- * texto — a brincadeira nunca quebra por causa do GIF.
+ * Busca um GIF de anime para uma ação e converte para MP4 (formato que
+ * o WhatsApp usa para GIFs) com uma miniatura JPEG, para a prévia
+ * aparecer na hora. Devolve { video, thumb } ou null.
+ * Se a API ou a conversão falhar (ou a ação não tiver GIF), o handler
+ * manda só o texto — a brincadeira nunca quebra por causa do GIF.
  */
 async function buscarGifAcao(comando) {
   const categoria = GIF_ACAO[comando];
   if (!categoria) return null;
+  const sufixo = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const tmpGif = path.join(__dirname, `.gif-acao-${sufixo}.gif`);
+  const tmpMp4 = path.join(__dirname, `.gif-acao-${sufixo}.mp4`);
+  const tmpThumb = path.join(__dirname, `.gif-acao-${sufixo}.jpg`);
   try {
     const res = await fetch(`https://nekos.best/api/v2/${categoria}`, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
@@ -746,8 +752,29 @@ async function buscarGifAcao(comando) {
     if (!gif.ok) return null;
     const buf = Buffer.from(await gif.arrayBuffer());
     if (!buf.length || buf.length > 16 * 1024 * 1024) return null;
-    return buf;
+    fs.writeFileSync(tmpGif, buf);
+    // GIF cru não toca no WhatsApp: converte para MP4 (H.264) e tira
+    // uma miniatura do primeiro quadro para a prévia não ficar borrada.
+    await execFileAsync('ffmpeg', [
+      '-y', '-i', tmpGif,
+      '-movflags', 'faststart', '-pix_fmt', 'yuv420p',
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+      '-an', tmpMp4,
+    ]);
+    const video = fs.readFileSync(tmpMp4);
+    if (!video.length || video.length > 16 * 1024 * 1024) return null;
+    let thumb = null;
+    try {
+      await execFileAsync('ffmpeg', ['-y', '-i', tmpMp4, '-vframes', '1', '-q:v', '5', tmpThumb]);
+      thumb = fs.readFileSync(tmpThumb);
+    } catch {}
+    return { video, thumb };
   } catch { return null; }
+  finally {
+    try { fs.unlinkSync(tmpGif); } catch {}
+    try { fs.unlinkSync(tmpMp4); } catch {}
+    try { fs.unlinkSync(tmpThumb); } catch {}
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2064,7 +2091,7 @@ async function iniciar() {
         const gif = await buscarGifAcao(comando);
         if (gif) {
           try {
-            await sock.sendMessage(chatId, { video: gif, gifPlayback: true, caption: textoAcao, mentions: [remetente, alvoAcao] }, { quoted: msg });
+            await sock.sendMessage(chatId, { video: gif.video, gifPlayback: true, jpegThumbnail: gif.thumb || undefined, caption: textoAcao, mentions: [remetente, alvoAcao] }, { quoted: msg });
             return;
           } catch {}
         }
